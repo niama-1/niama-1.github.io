@@ -1,0 +1,327 @@
+<!DOCTYPE html><html lang="zh-CN" data-theme="light"><head><meta charset="UTF-8"><meta http-equiv="X-UA-Compatible" content="IE=edge"><meta name="viewport" content="width=device-width, initial-scale=1.0,viewport-fit=cover"><title>配一次，所有 AI 都能用：用 CC Switch 统一管理数据库 MCP 和 Chrome MCP | niama-1 的博客</title><meta name="author" content="niama-1"><meta name="copyright" content="niama-1"><meta name="format-detection" content="telephone=no"><meta name="theme-color" content="#ffffff"><meta name="description" content="用 CC Switch 把数据库（MCP Toolbox）和浏览器（Chrome DevTools MCP）两类 MCP 收敛为一处配置，自动同步到本机所有 AI 工具，附 6 个踩坑记录。">
+<meta property="og:type" content="article">
+<meta property="og:title" content="配一次，所有 AI 都能用：用 CC Switch 统一管理数据库 MCP 和 Chrome MCP">
+<meta property="og:url" content="https://niama-1.github.io/posts/ccswitch-mcp/index.html">
+<meta property="og:site_name" content="niama-1 的博客">
+<meta property="og:description" content="用 CC Switch 把数据库（MCP Toolbox）和浏览器（Chrome DevTools MCP）两类 MCP 收敛为一处配置，自动同步到本机所有 AI 工具，附 6 个踩坑记录。">
+<meta property="og:locale" content="zh_CN">
+<meta property="og:image" content="https://images.unsplash.com/photo-1555066931-4365d14bab8c?w=1200&q=80">
+<meta property="article:published_time" content="2026-11-30T08:30:00.000Z">
+<meta property="article:modified_time" content="2026-11-30T08:43:48.627Z">
+<meta property="article:author" content="niama-1">
+<meta property="article:tag" content="CC Switch">
+<meta property="article:tag" content="Chrome DevTools">
+<meta property="article:tag" content="Claude Code">
+<meta property="article:tag" content="Codex">
+<meta property="article:tag" content="MCP">
+<meta property="article:tag" content="数据库">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:image" content="https://images.unsplash.com/photo-1555066931-4365d14bab8c?w=1200&q=80"><script type="application/ld+json">{
+  "@context": "https://schema.org",
+  "@type": "BlogPosting",
+  "headline": "配一次，所有 AI 都能用：用 CC Switch 统一管理数据库 MCP 和 Chrome MCP",
+  "url": "https://niama-1.github.io/posts/ccswitch-mcp/",
+  "image": "https://images.unsplash.com/photo-1555066931-4365d14bab8c?w=1200&q=80",
+  "datePublished": "2026-11-30T08:30:00.000Z",
+  "dateModified": "2026-11-30T08:43:48.627Z",
+  "author": [
+    {
+      "@type": "Person",
+      "name": "niama-1",
+      "url": "https://niama-1.github.io"
+    }
+  ]
+}</script><link rel="shortcut icon" href="https://github.com/niama-1.png"><link rel="canonical" href="https://niama-1.github.io/posts/ccswitch-mcp/index.html"><link rel="preconnect" href="//cdn.jsdelivr.net"/><link rel="preconnect" href="//busuanzi.ibruce.info"/><link rel="stylesheet" href="/css/index.css?v=5.7.3"><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@7.3.1/css/all.min.css"><script>
+    (() => {
+      
+    const saveToLocal = {
+      set: (key, value, ttl) => {
+        try {
+          const data = { value }
+
+          if (ttl != null) {
+            data.expiry = Date.now() + ttl * 86400000
+          }
+
+          localStorage.setItem(key, JSON.stringify(data))
+        } catch (e) {
+          console.error(e)
+        }
+      },
+      get: key => {
+        const itemStr = localStorage.getItem(key)
+        if (!itemStr) return
+
+        try {
+          const data = JSON.parse(itemStr)
+
+          if (data.expiry && Date.now() > data.expiry) {
+            localStorage.removeItem(key)
+            return
+          }
+
+          return data.value
+        } catch {
+          localStorage.removeItem(key)
+        }
+      }
+    }
+
+    const scriptCache = new Map()
+    const cssCache = new Map()
+    window.btf = {
+      saveToLocal,
+      getScript: (url, attr = {}) => {
+        if (scriptCache.has(url)) {
+          return scriptCache.get(url)
+        }
+
+        const promise = new Promise((resolve, reject) => {
+          const script = document.createElement('script')
+
+          script.src = url
+          script.async = true
+
+          for (const key in attr) {
+            script.setAttribute(key, attr[key])
+          }
+
+          script.onload = resolve
+          script.onerror = reject
+
+          document.head.appendChild(script)
+        })
+
+        scriptCache.set(url, promise)
+
+        return promise
+      },
+      getCSS: (url, id) => {
+        if (cssCache.has(url)) {
+          return cssCache.get(url)
+        }
+
+        const promise = new Promise((resolve, reject) => {
+          const link = document.createElement('link')
+
+          link.rel = 'stylesheet'
+          link.href = url
+
+          if (id) {
+            link.id = id
+          }
+
+          link.onload = resolve
+          link.onerror = reject
+
+          document.head.appendChild(link)
+        })
+
+        cssCache.set(url, promise)
+
+        return promise
+      },
+      addGlobalFn: (key, fn, name = false, parent = window) => {
+        if (!false && key.startsWith('pjax')) return
+        const globalFn = parent.globalFn || {}
+        globalFn[key] = globalFn[key] || {}
+        globalFn[key][name || Object.keys(globalFn[key]).length] = fn
+        parent.globalFn = globalFn
+      }
+    }
+  
+      
+      const metaThemeColor = document.querySelector('meta[name="theme-color"]')
+      const activateDarkMode = () => {
+        document.documentElement.dataset.theme = 'dark'
+        if (metaThemeColor !== null) {
+          metaThemeColor.setAttribute('content', '#0d0d0d')
+        }
+      }
+      const activateLightMode = () => {
+        document.documentElement.dataset.theme = 'light'
+        if (metaThemeColor !== null) {
+          metaThemeColor.setAttribute('content', '#ffffff')
+        }
+      }
+
+      btf.activateDarkMode = activateDarkMode
+      btf.activateLightMode = activateLightMode
+
+      const theme = saveToLocal.get('theme')
+    
+          theme === 'dark' ? activateDarkMode() : theme === 'light' ? activateLightMode() : null
+        
+      
+      const asideStatus = saveToLocal.get('aside-status')
+      if (asideStatus !== undefined) {
+        document.documentElement.classList.toggle('hide-aside', asideStatus === 'hide')
+      }
+    
+      
+    const detectApple = () => {
+      if (/iPad|iPhone|iPod|Macintosh/.test(navigator.userAgent)) {
+        document.documentElement.classList.add('apple')
+      }
+    }
+    detectApple()
+  
+    })()
+  </script><script>const GLOBAL_CONFIG = {
+  root: '/',
+  algolia: undefined,
+  localSearch: {"path":"/search.xml","preload":false,"top_n_per_article":1,"unescape":false,"pagination":{"enable":false,"hitsPerPage":8},"languages":{"hits_empty":"未找到符合您查询的内容：${query}","hits_stats":"共找到 ${hits} 篇文章"}},
+  translate: undefined,
+  highlight: {"plugin":"highlight.js","highlightCopy":true,"highlightLang":true,"highlightHeightLimit":false,"highlightFullpage":false,"highlightMacStyle":true},
+  copy: {
+    success: '复制成功',
+    error: '复制失败',
+    noSupport: '浏览器不支持'
+  },
+  relativeDate: {
+    homepage: false,
+    post: false
+  },
+  runtime: '',
+  dateSuffix: {
+    just: '刚刚',
+    min: '分钟前',
+    hour: '小时前',
+    day: '天前',
+    month: '个月前'
+  },
+  copyright: undefined,
+  lightbox: 'null',
+  Snackbar: undefined,
+  infinitegrid: {
+    js: 'https://cdn.jsdelivr.net/npm/@egjs/infinitegrid@4.13.1/dist/infinitegrid.min.js',
+    buttonText: '加载更多',
+    errorText: '画廊加载失败'
+  },
+  isPhotoFigcaption: false,
+  islazyloadPlugin: false,
+  isAnchor: false,
+  percent: {
+    toc: true,
+    rightside: false,
+  },
+  autoDarkmode: false
+}</script><script id="config-diff">var GLOBAL_CONFIG_SITE = {
+  title: '配一次，所有 AI 都能用：用 CC Switch 统一管理数据库 MCP 和 Chrome MCP',
+  isHighlightShrink: false,
+  isToc: true,
+  pageType: 'post'
+}</script><meta name="generator" content="Hexo 8.1.2"></head><body><div id="loading-box"><div class="loading-left-bg"></div><div class="loading-right-bg"></div><div class="spinner-box"><div class="configure-border-1"><div class="configure-core"></div></div><div class="configure-border-2"><div class="configure-core"></div></div><div class="loading-word">加载中...</div></div></div><script>(()=>{
+  const $loadingBox = document.getElementById('loading-box')
+  const $body = document.body
+  const preloader = {
+    endLoading: () => {
+      if ($loadingBox.classList.contains('loaded')) return
+      $body.style.overflow = ''
+      $loadingBox.classList.add('loaded')
+    },
+    initLoading: () => {
+      $body.style.overflow = 'hidden'
+      $loadingBox.classList.remove('loaded')
+    }
+  }
+
+  preloader.initLoading()
+
+  if (document.readyState === 'complete') {
+    preloader.endLoading()
+  } else {
+    window.addEventListener('load', preloader.endLoading)
+    document.addEventListener('DOMContentLoaded', preloader.endLoading)
+    // Add timeout protection: force end after 7 seconds
+    setTimeout(preloader.endLoading, 7000)
+  }
+
+  if (false) {
+    btf.addGlobalFn('pjaxSend', preloader.initLoading, 'preloader_init')
+    btf.addGlobalFn('pjaxComplete', preloader.endLoading, 'preloader_end')
+  }
+})()</script><div id="sidebar"><div id="menu-mask"></div><div id="sidebar-menus"><div class="avatar-img text-center"><img src="https://github.com/niama-1.png" onerror="this.onerror=null;this.src='/img/friend_404.gif'" alt="avatar"/></div><div class="site-data text-center"><a href="/archives/"><div class="headline">文章</div><div class="length-num">2</div></a><a href="/tags/"><div class="headline">标签</div><div class="length-num">7</div></a><a href="/categories/"><div class="headline">分类</div><div class="length-num">2</div></a></div><div class="menus_items"><div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fas fa-home"></i><span> 首页</span></a></div><div class="menus_item"><a class="site-page" href="/archives/"><i class="fa-fw fas fa-archive"></i><span> 归档</span></a></div><div class="menus_item"><a class="site-page" href="/tags/"><i class="fa-fw fas fa-tags"></i><span> 标签</span></a></div><div class="menus_item"><a class="site-page" href="/categories/"><i class="fa-fw fas fa-folder-open"></i><span> 分类</span></a></div><div class="menus_item"><a class="site-page" href="/about/"><i class="fa-fw fas fa-heart"></i><span> 关于</span></a></div></div></div></div><div class="post" id="body-wrap"><header class="post-bg fixed" id="page-header" style="background-image: url(https://images.unsplash.com/photo-1555066931-4365d14bab8c?w=1200&amp;q=80);"><nav id="nav"><span id="blog-info"><a class="nav-site-title" href="/"><span class="site-name">niama-1 的博客</span></a><a class="nav-page-title" href="/"><span class="site-name">配一次，所有 AI 都能用：用 CC Switch 统一管理数据库 MCP 和 Chrome MCP</span><span class="site-name"><i class="fa-solid fa-circle-arrow-left"></i><span>  返回首页</span></span></a></span><div id="menus"><div id="search-button"><span class="site-page social-icon search"><i class="fas fa-search fa-fw"></i><span> 搜索</span></span></div><div class="menus_items"><div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fas fa-home"></i><span> 首页</span></a></div><div class="menus_item"><a class="site-page" href="/archives/"><i class="fa-fw fas fa-archive"></i><span> 归档</span></a></div><div class="menus_item"><a class="site-page" href="/tags/"><i class="fa-fw fas fa-tags"></i><span> 标签</span></a></div><div class="menus_item"><a class="site-page" href="/categories/"><i class="fa-fw fas fa-folder-open"></i><span> 分类</span></a></div><div class="menus_item"><a class="site-page" href="/about/"><i class="fa-fw fas fa-heart"></i><span> 关于</span></a></div></div><div id="toggle-menu"><span class="site-page"><i class="fas fa-bars fa-fw"></i></span></div></div></nav><div id="post-info"><h1 class="post-title">配一次，所有 AI 都能用：用 CC Switch 统一管理数据库 MCP 和 Chrome MCP</h1><div id="post-meta"><div class="meta-firstline"><span class="post-meta-date"><i class="far fa-calendar-alt fa-fw post-meta-icon"></i><span class="post-meta-label">发表于</span><time class="post-meta-date-created" datetime="2026-11-30T08:30:00.000Z" title="发表于 2026-11-30 16:30:00">2026-11-30</time><span class="post-meta-separator">|</span><i class="fas fa-history fa-fw post-meta-icon"></i><span class="post-meta-label">更新于</span><time class="post-meta-date-updated" datetime="2026-11-30T08:43:48.627Z" title="更新于 2026-11-30 16:43:48">2026-11-30</time></span><span class="post-meta-categories"><span class="post-meta-separator">|</span><i class="fas fa-inbox fa-fw post-meta-icon"></i><a class="post-meta-categories" href="/categories/AI-%E5%B7%A5%E5%85%B7/">AI 工具</a></span></div><div class="meta-secondline"><span class="post-meta-separator">|</span><span class="post-meta-wordcount"><i class="far fa-file-word fa-fw post-meta-icon"></i><span class="post-meta-label">总字数:</span><span class="word-count">1290</span><span class="post-meta-separator">|</span><i class="far fa-clock fa-fw post-meta-icon"></i><span class="post-meta-label">阅读时长:</span><span>6 分钟</span></span><span class="post-meta-separator">|</span><span class="post-meta-pv-cv" id="" data-flag-title=""><i class="far fa-eye fa-fw post-meta-icon"></i><span class="post-meta-label">浏览量:</span><span id="busuanzi_value_page_pv"><i class="fa-solid fa-spinner fa-spin"></i></span></span></div></div></div></header><main class="layout" id="content-inner"><div id="post"><article class="container post-content" id="article-container"><blockquote>
+<p>一台电脑上同时用 Claude Code、Codex、Gemini CLI……每个工具都要单独配一遍 MCP，换个数据库还要挨个改？这篇记录我把「数据库」和「浏览器」两类 MCP 收敛到 CC Switch 统一管理的完整过程，以及路上踩的几个坑。</p>
+</blockquote>
+<span id="more"></span>
+
+<h2 id="一、目标"><a href="#一、目标" class="headerlink" title="一、目标"></a>一、目标</h2><ol>
+<li><strong>只配置一次</strong>：在 CC Switch 里添加 MCP，自动同步到本机所有 AI 工具。</li>
+<li><strong>一个程序管所有数据库</strong>：Redis、MySQL、PostgreSQL、ClickHouse、MongoDB 以后都会有，不想每种装一个 MCP。</li>
+<li><strong>浏览器两种模式都要</strong>：既能新开干净的 Chrome 做测试，也能接管我日常已登录的 Chrome 操作后台。</li>
+</ol>
+<p>最终结构：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br></pre></td><td class="code"><pre><span class="line">CC Switch（MCP 统一配置）</span><br><span class="line"> ├── toolbox          → MCP Toolbox for Databases → PG / MySQL / Redis / ...</span><br><span class="line"> ├── chrome-devtools  → 新开独立 Chrome（无登录态）</span><br><span class="line"> └── chrome-live      → 接管日常 Chrome（带登录态）</span><br><span class="line">        ↓ 自动同步</span><br><span class="line"> Claude Code (~/.claude.json)、Codex (~/.codex/config.toml) ...</span><br></pre></td></tr></table></figure>
+
+<h2 id="二、数据库：MCP-Toolbox-for-Databases"><a href="#二、数据库：MCP-Toolbox-for-Databases" class="headerlink" title="二、数据库：MCP Toolbox for Databases"></a>二、数据库：MCP Toolbox for Databases</h2><h3 id="为什么选它"><a href="#为什么选它" class="headerlink" title="为什么选它"></a>为什么选它</h3><ul>
+<li>Google 官方开源（<a target="_blank" rel="noopener" href="https://github.com/googleapis/mcp-toolbox">googleapis&#x2F;mcp-toolbox</a>），单个 <code>toolbox.exe</code>，无依赖。</li>
+<li>一个程序支持 PostgreSQL、MySQL、ClickHouse、MongoDB、Redis、SQL Server、SQLite 等几十种数据源。</li>
+<li>所有连接写在一个 <code>tools.yaml</code> 里，<strong>以后加库只改这个文件，CC Switch 里的配置不用动</strong>，而且 Toolbox 会自动热加载。</li>
+</ul>
+<h3 id="1-安装"><a href="#1-安装" class="headerlink" title="1. 安装"></a>1. 安装</h3><p>去 <a target="_blank" rel="noopener" href="https://github.com/googleapis/mcp-toolbox/releases">Releases</a> 下载 Windows 版，放到例如 <code>D:\environment\mcp-toolbox\toolbox.exe</code>：</p>
+<figure class="highlight powershell"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line">D:\environment\mcp<span class="literal">-toolbox</span>\toolbox.exe <span class="literal">--version</span></span><br><span class="line"><span class="comment"># toolbox version 1.18.0+binary.windows.amd64...</span></span><br></pre></td></tr></table></figure>
+
+<h3 id="2-编写-tools-yaml"><a href="#2-编写-tools-yaml" class="headerlink" title="2. 编写 tools.yaml"></a>2. 编写 tools.yaml</h3><p>新版 Toolbox 使用「平铺」格式，每个资源一段，用 <code>---</code> 分隔。下面是一个只读 PostgreSQL 的例子：</p>
+<figure class="highlight yaml"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br></pre></td><td class="code"><pre><span class="line"><span class="attr">kind:</span> <span class="string">source</span></span><br><span class="line"><span class="attr">name:</span> <span class="string">my-pg</span></span><br><span class="line"><span class="attr">type:</span> <span class="string">postgres</span></span><br><span class="line"><span class="attr">host:</span> <span class="string">your-pg-host.example.com</span></span><br><span class="line"><span class="attr">port:</span> <span class="number">5432</span></span><br><span class="line"><span class="attr">database:</span> <span class="string">your_db</span></span><br><span class="line"><span class="attr">user:</span> <span class="string">readonly_user</span></span><br><span class="line"><span class="attr">password:</span> <span class="string">******</span></span><br><span class="line"><span class="attr">queryParams:</span></span><br><span class="line">  <span class="attr">sslmode:</span> <span class="string">disable</span>        <span class="comment"># 服务器不支持 TLS 时需要</span></span><br><span class="line"><span class="meta">---</span></span><br><span class="line"><span class="attr">kind:</span> <span class="string">tool</span></span><br><span class="line"><span class="attr">name:</span> <span class="string">my-pg-execute-sql</span></span><br><span class="line"><span class="attr">type:</span> <span class="string">postgres-execute-sql</span></span><br><span class="line"><span class="attr">source:</span> <span class="string">my-pg</span></span><br><span class="line"><span class="attr">description:</span> <span class="string">&quot;Execute a read-only SQL statement on PostgreSQL database my-pg.&quot;</span></span><br><span class="line"><span class="meta">---</span></span><br><span class="line"><span class="attr">kind:</span> <span class="string">tool</span></span><br><span class="line"><span class="attr">name:</span> <span class="string">my-pg-list-tables</span></span><br><span class="line"><span class="attr">type:</span> <span class="string">postgres-list-tables</span></span><br><span class="line"><span class="attr">source:</span> <span class="string">my-pg</span></span><br><span class="line"><span class="attr">description:</span> <span class="string">&quot;List tables (with columns/constraints) in PostgreSQL database my-pg.&quot;</span></span><br></pre></td></tr></table></figure>
+
+<p>以后加 MySQL &#x2F; Redis，就继续往下追加 <code>kind: source</code> + <code>kind: tool</code> 段落。</p>
+<h3 id="3-在-CC-Switch-中添加"><a href="#3-在-CC-Switch-中添加" class="headerlink" title="3. 在 CC Switch 中添加"></a>3. 在 CC Switch 中添加</h3><p>类型选 <strong>stdio</strong>：</p>
+<figure class="highlight json"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><span class="line"><span class="punctuation">&#123;</span></span><br><span class="line">  <span class="attr">&quot;type&quot;</span><span class="punctuation">:</span> <span class="string">&quot;stdio&quot;</span><span class="punctuation">,</span></span><br><span class="line">  <span class="attr">&quot;command&quot;</span><span class="punctuation">:</span> <span class="string">&quot;D:\\environment\\mcp-toolbox\\toolbox.exe&quot;</span><span class="punctuation">,</span></span><br><span class="line">  <span class="attr">&quot;args&quot;</span><span class="punctuation">:</span> <span class="punctuation">[</span><span class="string">&quot;--config&quot;</span><span class="punctuation">,</span> <span class="string">&quot;D:\\environment\\mcp-toolbox\\tools.yaml&quot;</span><span class="punctuation">,</span> <span class="string">&quot;--stdio&quot;</span><span class="punctuation">,</span> <span class="string">&quot;--disable-version-check&quot;</span><span class="punctuation">]</span></span><br><span class="line"><span class="punctuation">&#125;</span></span><br></pre></td></tr></table></figure>
+
+<p>勾选同步到 Claude Code &#x2F; Codex 等，重开窗口即可。</p>
+<h3 id="4-验证"><a href="#4-验证" class="headerlink" title="4. 验证"></a>4. 验证</h3><p>在任意 AI 窗口里问：「列出 my-pg 里有哪些表」。我实测连上后能看到 250 张表；再让它 <code>create table</code> 试试，被数据库拒绝（<code>permission denied for schema public</code>）——只读生效。</p>
+<h2 id="三、浏览器：Chrome-DevTools-MCP-两种模式"><a href="#三、浏览器：Chrome-DevTools-MCP-两种模式" class="headerlink" title="三、浏览器：Chrome DevTools MCP 两种模式"></a>三、浏览器：Chrome DevTools MCP 两种模式</h2><p>使用 Google 官方的 <a target="_blank" rel="noopener" href="https://github.com/ChromeDevTools/chrome-devtools-mcp">chrome-devtools-mcp</a>，无需单独安装，<code>npx</code> 即用（需要 Node.js）。</p>
+<h3 id="模式-A：新开独立浏览器（chrome-devtools）"><a href="#模式-A：新开独立浏览器（chrome-devtools）" class="headerlink" title="模式 A：新开独立浏览器（chrome-devtools）"></a>模式 A：新开独立浏览器（chrome-devtools）</h3><figure class="highlight json"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br></pre></td><td class="code"><pre><span class="line"><span class="punctuation">&#123;</span></span><br><span class="line">  <span class="attr">&quot;type&quot;</span><span class="punctuation">:</span> <span class="string">&quot;stdio&quot;</span><span class="punctuation">,</span></span><br><span class="line">  <span class="attr">&quot;command&quot;</span><span class="punctuation">:</span> <span class="string">&quot;cmd&quot;</span><span class="punctuation">,</span></span><br><span class="line">  <span class="attr">&quot;args&quot;</span><span class="punctuation">:</span> <span class="punctuation">[</span><span class="string">&quot;/c&quot;</span><span class="punctuation">,</span> <span class="string">&quot;npx&quot;</span><span class="punctuation">,</span> <span class="string">&quot;-y&quot;</span><span class="punctuation">,</span> <span class="string">&quot;chrome-devtools-mcp@latest&quot;</span><span class="punctuation">,</span></span><br><span class="line">           <span class="string">&quot;--executablePath&quot;</span><span class="punctuation">,</span> <span class="string">&quot;C:\\Users\\&lt;你&gt;\\AppData\\Local\\Google\\Chrome\\Bin\\chrome.exe&quot;</span><span class="punctuation">]</span></span><br><span class="line"><span class="punctuation">&#125;</span></span><br></pre></td></tr></table></figure>
+
+<p>适合：测试页面、看控制台报错、抓网络请求、性能分析。干净、无登录态、不影响日常浏览器。</p>
+<h3 id="模式-B：接管已打开的-Chrome（chrome-live）"><a href="#模式-B：接管已打开的-Chrome（chrome-live）" class="headerlink" title="模式 B：接管已打开的 Chrome（chrome-live）"></a>模式 B：接管已打开的 Chrome（chrome-live）</h3><figure class="highlight json"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><span class="line"><span class="punctuation">&#123;</span></span><br><span class="line">  <span class="attr">&quot;type&quot;</span><span class="punctuation">:</span> <span class="string">&quot;stdio&quot;</span><span class="punctuation">,</span></span><br><span class="line">  <span class="attr">&quot;command&quot;</span><span class="punctuation">:</span> <span class="string">&quot;cmd&quot;</span><span class="punctuation">,</span></span><br><span class="line">  <span class="attr">&quot;args&quot;</span><span class="punctuation">:</span> <span class="punctuation">[</span><span class="string">&quot;/c&quot;</span><span class="punctuation">,</span> <span class="string">&quot;npx&quot;</span><span class="punctuation">,</span> <span class="string">&quot;-y&quot;</span><span class="punctuation">,</span> <span class="string">&quot;chrome-devtools-mcp@latest&quot;</span><span class="punctuation">,</span> <span class="string">&quot;--autoConnect&quot;</span><span class="punctuation">]</span></span><br><span class="line"><span class="punctuation">&#125;</span></span><br></pre></td></tr></table></figure>
+
+<p>再在日常 Chrome 地址栏打开 <code>chrome://inspect/#remote-debugging</code>，开启远程调试（需 Chrome 144+）。首次连接时 Chrome 会弹窗确认。</p>
+<p>适合：在已登录的后台里查数据、点按钮、截图。</p>
+<p><strong>使用时直接点名</strong>：「用 chrome-live 打开后台的用户列表」「用 chrome-devtools 测一下这个页面的报错」。</p>
+<h2 id="四、踩坑记录"><a href="#四、踩坑记录" class="headerlink" title="四、踩坑记录"></a>四、踩坑记录</h2><h3 id="坑-1：路径里看不见的字符-U-202A"><a href="#坑-1：路径里看不见的字符-U-202A" class="headerlink" title="坑 1：路径里看不见的字符 U+202A"></a>坑 1：路径里看不见的字符 U+202A</h3><p>第一次在 CC Switch 填了 toolbox 路径，怎么都启动不了。逐字节检查才发现路径开头多了一个 <strong>U+202A（LEFT-TO-RIGHT EMBEDDING）</strong>——这是从 Windows「文件属性 → 安全」页复制路径时带进来的隐形控制字符，肉眼完全看不出来。</p>
+<p><strong>解决</strong>：路径手动敲，或从记事本等纯文本里复制。排查命令：</p>
+<figure class="highlight powershell"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line"><span class="variable">$l</span> = (<span class="built_in">Get-Content</span> <span class="string">&quot;<span class="variable">$env:USERPROFILE</span>\.codex\config.toml&quot;</span>)[<span class="number">96</span>]</span><br><span class="line">[<span class="built_in">int</span>[]][<span class="built_in">char</span>[]]<span class="variable">$l</span> | % &#123; <span class="string">&#x27;U+&#123;0:X4&#125;&#x27;</span> <span class="operator">-f</span> <span class="variable">$_</span> &#125;   <span class="comment"># 看是否出现 U+202A</span></span><br></pre></td></tr></table></figure>
+
+<h3 id="坑-2：tools-yaml-里的-options-参数被编码成"><a href="#坑-2：tools-yaml-里的-options-参数被编码成" class="headerlink" title="坑 2：tools.yaml 里的 options 参数被编码成 +"></a>坑 2：tools.yaml 里的 <code>options</code> 参数被编码成 <code>+</code></h3><p>想通过 <code>queryParams.options: &quot;-c default_transaction_read_only=on&quot;</code> 在连接层强制只读，结果空格被 URL 编码成 <code>+</code>，服务器报 <code>unrecognized configuration parameter &quot;+default_transaction_read_only&quot;</code>。</p>
+<p><strong>解决</strong>：别用这招，<strong>直接用只读数据库账号</strong>，这才是最可靠的只读方案。</p>
+<h3 id="坑-3：服务器拒绝-TLS"><a href="#坑-3：服务器拒绝-TLS" class="headerlink" title="坑 3：服务器拒绝 TLS"></a>坑 3：服务器拒绝 TLS</h3><p>阿里云 RDS 未开 SSL 时报 <code>tls error: server refused TLS connection</code>，在 <code>queryParams</code> 里加 <code>sslmode: disable</code> 即可（生产环境建议开启 SSL）。</p>
+<h3 id="坑-4：-tools-file-已弃用"><a href="#坑-4：-tools-file-已弃用" class="headerlink" title="坑 4：--tools-file 已弃用"></a>坑 4：<code>--tools-file</code> 已弃用</h3><p>Toolbox 1.18 提示 <code>Flag --tools-file has been deprecated, please use --config instead</code>，新配置统一用 <code>--config</code>。</p>
+<h3 id="坑-5：Chrome-装在非标准路径"><a href="#坑-5：Chrome-装在非标准路径" class="headerlink" title="坑 5：Chrome 装在非标准路径"></a>坑 5：Chrome 装在非标准路径</h3><p>chrome-devtools-mcp 只在 <code>Program Files\Google\Chrome\Application\</code> 等固定位置找 Chrome。我的 Chrome 在 <code>AppData\Local\Google\Chrome\Bin\</code>，报 <code>Could not find Google Chrome executable</code>。</p>
+<p><strong>解决</strong>：加 <code>--executablePath</code> 指定路径。查自己 Chrome 位置：</p>
+<figure class="highlight powershell"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">(<span class="built_in">Get-ItemProperty</span> <span class="string">&#x27;HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\chrome.exe&#x27;</span>).<span class="string">&#x27;(default)&#x27;</span></span><br></pre></td></tr></table></figure>
+
+<p>（<code>--autoConnect</code> 模式连接的是已运行的 Chrome，不需要路径。）</p>
+<h3 id="坑-6：Windows-下-npx-要套一层-cmd"><a href="#坑-6：Windows-下-npx-要套一层-cmd" class="headerlink" title="坑 6：Windows 下 npx 要套一层 cmd"></a>坑 6：Windows 下 npx 要套一层 cmd</h3><p>直接把 <code>npx</code> 写进 <code>command</code> 在 Windows 上经常启动失败，用 <code>&quot;command&quot;: &quot;cmd&quot;, &quot;args&quot;: [&quot;/c&quot;, &quot;npx&quot;, ...]</code>。</p>
+<h2 id="五、安全建议"><a href="#五、安全建议" class="headerlink" title="五、安全建议"></a>五、安全建议</h2><ul>
+<li><strong>数据库一律用只读账号</strong>，别指望 prompt 约束 AI 不执行 <code>DELETE</code>。</li>
+<li><code>tools.yaml</code> 里是明文密码，<strong>不要提交到 Git</strong>。</li>
+<li><code>chrome-live</code> 能看到你所有已登录的网站（邮箱、后台、支付……），按需使用。</li>
+</ul>
+<h2 id="六、小结"><a href="#六、小结" class="headerlink" title="六、小结"></a>六、小结</h2><table>
+<thead>
+<tr>
+<th>需求</th>
+<th>方案</th>
+<th>配置次数</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>多种数据库</td>
+<td>MCP Toolbox + 一个 tools.yaml</td>
+<td>CC Switch 配 1 次，加库只改 yaml</td>
+</tr>
+<tr>
+<td>新开浏览器测试</td>
+<td>chrome-devtools（–executablePath）</td>
+<td>1 次</td>
+</tr>
+<tr>
+<td>操作已登录浏览器</td>
+<td>chrome-live（–autoConnect）</td>
+<td>1 次</td>
+</tr>
+</tbody></table>
+<p>配置一次，Claude Code、Codex 等所有本机 AI 工具共享——这才是 MCP 该有的样子。</p>
+</article><div class="post-copyright"><div class="post-copyright__author"><span class="post-copyright-meta"><i class="fas fa-circle-user fa-fw"></i>文章作者: </span><span class="post-copyright-info"><a href="https://niama-1.github.io">niama-1</a></span></div><div class="post-copyright__type"><span class="post-copyright-meta"><i class="fas fa-square-arrow-up-right fa-fw"></i>文章链接: </span><span class="post-copyright-info"><a href="https://niama-1.github.io/posts/ccswitch-mcp/">https://niama-1.github.io/posts/ccswitch-mcp/</a></span></div><div class="post-copyright__notice"><span class="post-copyright-meta"><i class="fas fa-circle-exclamation fa-fw"></i>版权声明: </span><span class="post-copyright-info">本博客所有文章除特别声明外，均采用 <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" target="_blank">CC BY-NC-SA 4.0</a> 许可协议。转载请注明来源 <a href="https://niama-1.github.io" target="_blank">niama-1 的博客</a>！</span></div></div><div class="tag_share"><div class="post-meta__tag-list"><a class="post-meta__tags" href="/tags/MCP/">MCP</a><a class="post-meta__tags" href="/tags/CC-Switch/">CC Switch</a><a class="post-meta__tags" href="/tags/Claude-Code/">Claude Code</a><a class="post-meta__tags" href="/tags/Codex/">Codex</a><a class="post-meta__tags" href="/tags/%E6%95%B0%E6%8D%AE%E5%BA%93/">数据库</a><a class="post-meta__tags" href="/tags/Chrome-DevTools/">Chrome DevTools</a></div><div class="post-share"><div class="social-share" data-image="https://images.unsplash.com/photo-1555066931-4365d14bab8c?w=1200&amp;q=80" data-sites="facebook,x,wechat,weibo,qq"></div><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/butterfly-extsrc@1.1.6/sharejs/dist/css/share.min.css" media="print" onload="this.media='all'"><script src="https://cdn.jsdelivr.net/npm/butterfly-extsrc@1.1.6/sharejs/dist/js/social-share.min.js" defer></script></div></div><nav class="pagination-post" id="pagination"><a class="pagination-related full-width no-desc" href="/posts/private-notes/" title="🔒 私密日志：工作环境与配置备忘"><img class="cover" src="https://images.unsplash.com/photo-1526374965328-7f61d4dc18c5?w=1200&amp;q=80" onerror="onerror=null;src='/img/404.jpg'" alt="cover of previous post"><div class="info"><div class="info-1"><div class="info-item-1">上一篇</div><div class="info-item-2">🔒 私密日志：工作环境与配置备忘</div></div></div></a></nav></div><div class="aside-content" id="aside-content"><div class="card-widget card-info text-center"><div class="avatar-img"><img src="https://github.com/niama-1.png" onerror="this.onerror=null;this.src='/img/friend_404.gif'" alt="avatar"/></div><div class="author-info-name">niama-1</div><div class="author-info-description">记录 AI 工具、MCP、开发与运维中的实践和踩坑</div><div class="site-data"><a href="/archives/"><div class="headline">文章</div><div class="length-num">2</div></a><a href="/tags/"><div class="headline">标签</div><div class="length-num">7</div></a><a href="/categories/"><div class="headline">分类</div><div class="length-num">2</div></a></div><a id="card-info-btn" target="_blank" rel="noopener" href="https://github.com/niama-1"><i class="fab fa-github"></i><span>Follow Me</span></a><div class="card-info-social-icons"><a class="social-icon" href="https://github.com/niama-1" target="_blank" title="Github"><i class="fab fa-github" style="color: #24292e;"></i></a></div></div><div class="card-widget card-announcement"><div class="item-headline"><i class="fas fa-bullhorn fa-shake"></i><span>公告</span></div><div class="announcement_content">欢迎来到我的博客！部分文章需要访问密码 🔒</div></div><div class="sticky_layout"><div class="card-widget" id="card-toc"><div class="item-headline"><i class="fas fa-stream"></i><span>目录</span><span class="toc-percentage"></span></div><div class="toc-content"><ol class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%B8%80%E3%80%81%E7%9B%AE%E6%A0%87"><span class="toc-number">1.</span> <span class="toc-text">一、目标</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%BA%8C%E3%80%81%E6%95%B0%E6%8D%AE%E5%BA%93%EF%BC%9AMCP-Toolbox-for-Databases"><span class="toc-number">2.</span> <span class="toc-text">二、数据库：MCP Toolbox for Databases</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E4%B8%BA%E4%BB%80%E4%B9%88%E9%80%89%E5%AE%83"><span class="toc-number">2.1.</span> <span class="toc-text">为什么选它</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#1-%E5%AE%89%E8%A3%85"><span class="toc-number">2.2.</span> <span class="toc-text">1. 安装</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#2-%E7%BC%96%E5%86%99-tools-yaml"><span class="toc-number">2.3.</span> <span class="toc-text">2. 编写 tools.yaml</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#3-%E5%9C%A8-CC-Switch-%E4%B8%AD%E6%B7%BB%E5%8A%A0"><span class="toc-number">2.4.</span> <span class="toc-text">3. 在 CC Switch 中添加</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#4-%E9%AA%8C%E8%AF%81"><span class="toc-number">2.5.</span> <span class="toc-text">4. 验证</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%B8%89%E3%80%81%E6%B5%8F%E8%A7%88%E5%99%A8%EF%BC%9AChrome-DevTools-MCP-%E4%B8%A4%E7%A7%8D%E6%A8%A1%E5%BC%8F"><span class="toc-number">3.</span> <span class="toc-text">三、浏览器：Chrome DevTools MCP 两种模式</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E6%A8%A1%E5%BC%8F-A%EF%BC%9A%E6%96%B0%E5%BC%80%E7%8B%AC%E7%AB%8B%E6%B5%8F%E8%A7%88%E5%99%A8%EF%BC%88chrome-devtools%EF%BC%89"><span class="toc-number">3.1.</span> <span class="toc-text">模式 A：新开独立浏览器（chrome-devtools）</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E6%A8%A1%E5%BC%8F-B%EF%BC%9A%E6%8E%A5%E7%AE%A1%E5%B7%B2%E6%89%93%E5%BC%80%E7%9A%84-Chrome%EF%BC%88chrome-live%EF%BC%89"><span class="toc-number">3.2.</span> <span class="toc-text">模式 B：接管已打开的 Chrome（chrome-live）</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%9B%9B%E3%80%81%E8%B8%A9%E5%9D%91%E8%AE%B0%E5%BD%95"><span class="toc-number">4.</span> <span class="toc-text">四、踩坑记录</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%9D%91-1%EF%BC%9A%E8%B7%AF%E5%BE%84%E9%87%8C%E7%9C%8B%E4%B8%8D%E8%A7%81%E7%9A%84%E5%AD%97%E7%AC%A6-U-202A"><span class="toc-number">4.1.</span> <span class="toc-text">坑 1：路径里看不见的字符 U+202A</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%9D%91-2%EF%BC%9Atools-yaml-%E9%87%8C%E7%9A%84-options-%E5%8F%82%E6%95%B0%E8%A2%AB%E7%BC%96%E7%A0%81%E6%88%90"><span class="toc-number">4.2.</span> <span class="toc-text">坑 2：tools.yaml 里的 options 参数被编码成 +</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%9D%91-3%EF%BC%9A%E6%9C%8D%E5%8A%A1%E5%99%A8%E6%8B%92%E7%BB%9D-TLS"><span class="toc-number">4.3.</span> <span class="toc-text">坑 3：服务器拒绝 TLS</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%9D%91-4%EF%BC%9A-tools-file-%E5%B7%B2%E5%BC%83%E7%94%A8"><span class="toc-number">4.4.</span> <span class="toc-text">坑 4：--tools-file 已弃用</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%9D%91-5%EF%BC%9AChrome-%E8%A3%85%E5%9C%A8%E9%9D%9E%E6%A0%87%E5%87%86%E8%B7%AF%E5%BE%84"><span class="toc-number">4.5.</span> <span class="toc-text">坑 5：Chrome 装在非标准路径</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%9D%91-6%EF%BC%9AWindows-%E4%B8%8B-npx-%E8%A6%81%E5%A5%97%E4%B8%80%E5%B1%82-cmd"><span class="toc-number">4.6.</span> <span class="toc-text">坑 6：Windows 下 npx 要套一层 cmd</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%BA%94%E3%80%81%E5%AE%89%E5%85%A8%E5%BB%BA%E8%AE%AE"><span class="toc-number">5.</span> <span class="toc-text">五、安全建议</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%85%AD%E3%80%81%E5%B0%8F%E7%BB%93"><span class="toc-number">6.</span> <span class="toc-text">六、小结</span></a></li></ol></div></div><div class="card-widget card-recent-post"><div class="item-headline"><i class="fas fa-history"></i><span>最新文章</span></div><div class="aside-list"><div class="aside-list-item"><a class="thumbnail" href="/posts/private-notes/" title="🔒 私密日志：工作环境与配置备忘"><img src="https://images.unsplash.com/photo-1526374965328-7f61d4dc18c5?w=1200&amp;q=80" onerror="this.onerror=null;this.src='/img/404.jpg'" alt="🔒 私密日志：工作环境与配置备忘"/></a><div class="content"><a class="title" href="/posts/private-notes/" title="🔒 私密日志：工作环境与配置备忘">🔒 私密日志：工作环境与配置备忘</a><time datetime="2026-11-30T09:00:00.000Z" title="发表于 2026-11-30 17:00:00">2026-11-30</time></div></div><div class="aside-list-item"><a class="thumbnail" href="/posts/ccswitch-mcp/" title="配一次，所有 AI 都能用：用 CC Switch 统一管理数据库 MCP 和 Chrome MCP"><img src="https://images.unsplash.com/photo-1555066931-4365d14bab8c?w=1200&amp;q=80" onerror="this.onerror=null;this.src='/img/404.jpg'" alt="配一次，所有 AI 都能用：用 CC Switch 统一管理数据库 MCP 和 Chrome MCP"/></a><div class="content"><a class="title" href="/posts/ccswitch-mcp/" title="配一次，所有 AI 都能用：用 CC Switch 统一管理数据库 MCP 和 Chrome MCP">配一次，所有 AI 都能用：用 CC Switch 统一管理数据库 MCP 和 Chrome MCP</a><time datetime="2026-11-30T08:30:00.000Z" title="发表于 2026-11-30 16:30:00">2026-11-30</time></div></div></div></div></div></div></main><footer id="footer"><div class="footer-other"><div class="footer-copyright"><span class="copyright">&copy;&nbsp;2025 - 2026 By niama-1</span><span class="framework-info"><span>框架 </span><a target="_blank" rel="noopener" href="https://hexo.io">Hexo 8.1.2</a><span class="footer-separator">|</span><span>主题 </span><a target="_blank" rel="noopener" href="https://github.com/jerryc127/hexo-theme-butterfly">Butterfly 5.7.3</a></span></div></div></footer></div><div id="rightside"><div id="rightside-config-hide"><button id="readmode" type="button" title="阅读模式"><i class="fas fa-book-open"></i></button><button id="darkmode" type="button" title="日间和夜间模式切换"><i class="fas fa-adjust"></i></button><button id="hide-aside-btn" type="button" title="单栏和双栏切换"><i class="fas fa-arrows-alt-h"></i></button></div><div id="rightside-config-show"><button id="rightside-config" type="button" title="设置"><i class="fas fa-cog fa-spin"></i></button><button class="close" id="mobile-toc-button" type="button" title="目录"><i class="fas fa-list-ul"></i></button><button id="go-up" type="button" title="回到顶部"><span class="scroll-percent"></span><i class="fas fa-arrow-up"></i></button></div></div><div><script src="/js/utils.js?v=5.7.3"></script><script src="/js/main.js?v=5.7.3"></script><div class="js-pjax"></div><script async data-pjax src="//busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script><div id="local-search"><div class="search-dialog"><nav class="search-nav"><span class="search-dialog-title">搜索</span><i class="fas fa-spinner fa-pulse" id="loading-status" hidden="hidden"></i><button class="search-close-button"><i class="fas fa-times"></i></button></nav><div class="text-center" id="loading-database"><i class="fas fa-spinner fa-pulse"></i><span>  数据加载中</span></div><div class="local-search-input"><input placeholder="搜索文章" type="text"/></div><hr/><div id="local-search-results"></div><div class="ais-Pagination" id="local-search-pagination" style="display:none;"><ul class="ais-Pagination-list"></ul></div><div id="local-search-stats"></div></div><div id="search-mask"></div><script src="/js/search/local-search.js?v=5.7.3"></script></div></div></body></html>
