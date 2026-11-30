@@ -1,1095 +1,1608 @@
-document.addEventListener('DOMContentLoaded', () => {
-  let headerContentWidth, $nav
-  let mobileSidebarOpen = false
+import { Solitude } from "./core/api.js";
+import { initActionDelegation } from "./core/actions.js";
+import { lifecycle } from "./core/lifecycle.js";
+import { initPreloader } from "./core/preloader.js";
 
-  // rightsideScrollPercent
-  let goUpElement = null
-  let scrollPercentElement = null
+let ai = null;
+let coverColor = () => {};
+let initializeMusicPlayer = () => {};
 
-  const adjustMenu = init => {
-    let hideMenuIndex = false
+const loadFeatureModules = async () => {
+  const features = Solitude.config.feature_modules || {};
+  const requests = [];
 
-    if (init) {
-      const blogInfoWidth = Array.from(document.querySelector('#blog-info > a').children).reduce((w, i) => w + i.offsetWidth, 0)
-      const menusWidth = Array.from(document.getElementById('menus').children).reduce((w, i) => w + i.offsetWidth, 0)
-      headerContentWidth = blogInfoWidth + menusWidth
-      $nav = document.getElementById('nav')
-    }
-
-    hideMenuIndex = window.innerWidth <= 768 || headerContentWidth > $nav.offsetWidth - 120
-
-    requestAnimationFrame(() => {
-      $nav.classList.toggle('hide-menu', hideMenuIndex)
-    })
+  if (features.search === "local") requests.push(import("./search/local.js"));
+  if (features.search === "algolia") requests.push(import("./search/algolia.js"));
+  if (features.friend_links) requests.push(import("./friend_links.js"));
+  if (features.right_menu) requests.push(import("./right_menu.js"));
+  if (features.translate) requests.push(import("./tw_cn.js"));
+  if (features.post_ai && Solitude.page.is_post) {
+    requests.push(import("./post_ai.js").then((module) => { ai = module.default; }));
+  }
+  if (features.music) {
+    requests.push(import("./music.js").then((module) => {
+      initializeMusicPlayer = module.initializeMusicPlayer;
+    }));
+  }
+  if (features.covercolor) {
+    requests.push(import(`./covercolor/${features.covercolor}.js`).then((module) => {
+      coverColor = module.coverColor;
+      Solitude.coverColor = coverColor;
+    }));
   }
 
-  // 初始化header
-  const initAdjust = () => {
-    adjustMenu(true)
-    $nav.classList.add('show')
-  }
+  await Promise.all(requests);
+};
 
-  // sidebar menus
-  const sidebarFn = {
-    open: () => {
-      btf.overflowPaddingR.add()
-      btf.animateIn(document.getElementById('menu-mask'), 'to_show 0.5s')
-      document.getElementById('sidebar-menus').classList.add('open')
-      mobileSidebarOpen = true
-    },
-    close: () => {
-      btf.overflowPaddingR.remove()
-      btf.animateOut(document.getElementById('menu-mask'), 'to_hide 0.5s')
-      document.getElementById('sidebar-menus').classList.remove('open')
-      mobileSidebarOpen = false
+const sidebarFn = () => {
+  const $toggleMenu = document.getElementById("toggle-menu");
+  const $mobileSidebarMenus = document.getElementById("sidebar-menus");
+  const $menuMask = document.getElementById("menu-mask");
+  const $body = document.body;
+
+  const toggleMobileSidebar = (isOpen) => {
+    $body.style.overflow = isOpen ? "hidden" : "";
+    Solitude[isOpen ? "fadeIn" : "fadeOut"]($menuMask, 0.5);
+    $mobileSidebarMenus.classList.toggle("open", isOpen);
+  };
+
+  const closeMobileSidebar = () => {
+    if ($mobileSidebarMenus.classList.contains("open")) {
+      toggleMobileSidebar(false);
     }
-  }
+  };
 
-  /**
-   * 首頁top_img底下的箭頭
-   */
-  const scrollDownInIndex = () => {
-    const handleScrollToDest = () => {
-      btf.scrollToDest(document.getElementById('content-inner').offsetTop, 300)
-    }
+  if (!$toggleMenu || !$mobileSidebarMenus || !$menuMask) return;
 
-    const $scrollDownEle = document.getElementById('scroll-down')
-    $scrollDownEle && btf.addEventListenerPjax($scrollDownEle, 'click', handleScrollToDest)
-  }
+  lifecycle.listen($toggleMenu, "click", () => toggleMobileSidebar(true));
+  lifecycle.listen($menuMask, "click", closeMobileSidebar);
 
-  /**
-   * 代碼
-   * 只適用於Hexo默認的代碼渲染
-   */
-  const addHighlightTool = $article => {
-    const highLight = GLOBAL_CONFIG.highlight
-    if (!highLight) return
+  let resizeFrame;
+  lifecycle.listen(window, "resize", () => {
+    if (resizeFrame) return;
+    resizeFrame = requestAnimationFrame(() => {
+      resizeFrame = null;
+      if (
+        Solitude.isHidden($toggleMenu) &&
+        $mobileSidebarMenus.classList.contains("open")
+      ) {
+        closeMobileSidebar();
+      }
+    });
+  });
+  lifecycle.add(() => cancelAnimationFrame(resizeFrame));
+};
 
-    const { highlightCopy, highlightLang, highlightHeightLimit, highlightFullpage, highlightMacStyle, plugin } = highLight
-    const isHighlightShrink = GLOBAL_CONFIG_SITE.isHighlightShrink
-    const isShowTool = highlightCopy || highlightLang || isHighlightShrink !== undefined || highlightFullpage || highlightMacStyle
-    const isNotHighlightJs = plugin !== 'highlight.js'
-    const isPrismjs = plugin === 'prismjs'
-    const $figureHighlight = isNotHighlightJs
-      ? Array.from($article.querySelectorAll('code[class*="language-"]')).map(code => code.parentElement)
-      : $article.querySelectorAll('figure.highlight')
+const scrollFn = () => {
+  const $rightside = document.getElementById("rightside");
+  const $header = document.getElementById("page-header");
+  let initTop = window.scrollY || document.documentElement.scrollTop;
 
-    if (!((isShowTool || highlightHeightLimit) && $figureHighlight.length)) return
+  const updateHeaderAndRightside = (isDown, currentTop) => {
+    const isAtTop = currentTop <= 0;
+    $header.classList.toggle("nav-at-top", isAtTop);
 
-    const highlightShrinkClass = isHighlightShrink === true ? 'closed' : ''
-    const highlightShrinkEle = isHighlightShrink !== undefined ? '<i class="fas fa-angle-down expand"></i>' : ''
-    const highlightCopyEle = highlightCopy ? '<i class="fas fa-paste copy-button"></i>' : ''
-    const highlightMacStyleEle = '<div class="macStyle"><div class="mac-close"></div><div class="mac-minimize"></div><div class="mac-maximize"></div></div>'
-    const highlightFullpageEle = highlightFullpage ? '<i class="fa-solid fa-up-right-and-down-left-from-center fullpage-button"></i>' : ''
-
-    const alertInfo = (ele, text) => {
-      if (GLOBAL_CONFIG.Snackbar !== undefined) {
-        btf.snackbarShow(text)
-      } else {
-        const newEle = document.createElement('div')
-        newEle.className = 'copy-notice'
-        newEle.textContent = text
-        document.body.appendChild(newEle)
-
-        const buttonRect = ele.getBoundingClientRect()
-        const scrollTop = window.pageYOffset || document.documentElement.scrollTop
-        const scrollLeft = window.pageXOffset || document.documentElement.scrollLeft
-
-        // X-axis boundary check
-        const halfWidth = newEle.offsetWidth / 2
-        const centerLeft = buttonRect.left + scrollLeft + buttonRect.width / 2
-        const finalLeft = Math.max(halfWidth + 10, Math.min(window.innerWidth - halfWidth - 10, centerLeft))
-
-        // Show tooltip below button if too close to top
-        const normalTop = buttonRect.top + scrollTop - 40
-        const shouldShowBelow = buttonRect.top < 60 || normalTop < 10
-
-        const topValue = shouldShowBelow ? buttonRect.top + scrollTop + buttonRect.height + 10 : normalTop
-
-        newEle.style.cssText = `
-      top: ${topValue + 10}px;
-      left: ${finalLeft}px;
-      transform: translateX(-50%);
-      opacity: 0;
-      transition: opacity 0.3s ease, top 0.3s ease;
-    `
-
-        requestAnimationFrame(() => {
-          newEle.style.opacity = '1'
-          newEle.style.top = `${topValue}px`
-        })
-
-        setTimeout(() => {
-          newEle.style.opacity = '0'
-          newEle.style.top = `${topValue + 10}px`
-          setTimeout(() => {
-            newEle?.remove()
-          }, 300)
-        }, 800)
+    if (!isAtTop) {
+      $header.classList.toggle("nav-visible", !isDown);
+      $header.classList.add("nav-fixed");
+      if ($rightside) {
+        $rightside.style.opacity = "1";
+        $rightside.style.transform = "translateX(-58px)";
+      }
+    } else {
+      $header.classList.remove("nav-fixed", "nav-visible");
+      if ($rightside) {
+        $rightside.style.opacity = "";
+        $rightside.style.transform = "";
       }
     }
+  };
 
-    const copy = async (text, ctx) => {
-      try {
-        await navigator.clipboard.writeText(text)
-        alertInfo(ctx, GLOBAL_CONFIG.copy.success)
-      } catch (err) {
-        console.error('Failed to copy: ', err)
-        alertInfo(ctx, GLOBAL_CONFIG.copy.noSupport)
-      }
+  const handleScroll = () => {
+    initThemeColor();
+    const currentTop = window.scrollY || document.documentElement.scrollTop;
+    const isDown = currentTop > initTop;
+    initTop = currentTop;
+    updateHeaderAndRightside(isDown, currentTop);
+  };
+
+  let ticking = false;
+  const onScroll = () => {
+    const currentTop = window.scrollY || document.documentElement.scrollTop;
+    if (currentTop <= 0) {
+      initTop = 0;
+      updateHeaderAndRightside(false, 0);
+      return;
     }
-
-    // click events
-    const highlightCopyFn = (ele, clickEle) => {
-      const $buttonParent = ele.parentNode
-      $buttonParent.classList.add('copy-true')
-      const preCodeSelector = isNotHighlightJs ? 'pre code' : 'table .code pre'
-      const codeElement = $buttonParent.querySelector(preCodeSelector)
-      if (!codeElement) return
-      copy(codeElement.innerText, clickEle)
-      $buttonParent.classList.remove('copy-true')
+    if (!ticking) {
+      window.requestAnimationFrame(() => {
+        handleScroll();
+        ticking = false;
+      });
+      ticking = true;
     }
+  };
 
-    const highlightShrinkFn = ele => ele.classList.toggle('closed')
+  lifecycle.listen(window, "scroll", onScroll, { passive: true });
+  updateHeaderAndRightside(false, initTop);
+};
 
-    const codeFullpage = (item, clickEle) => {
-      const wrapEle = item.closest('figure.highlight')
-      const isFullpage = wrapEle.classList.toggle('code-fullpage')
+const percent = () => {
+  const docEl = document.documentElement;
+  const body = document.body;
+  const scrollPos = window.pageYOffset || docEl.scrollTop;
+  const totalScrollableHeight =
+    Math.max(
+      body.scrollHeight,
+      docEl.scrollHeight,
+      body.offsetHeight,
+      docEl.offsetHeight,
+      body.clientHeight,
+      docEl.clientHeight
+    ) - docEl.clientHeight;
+  const scrolledPercent = totalScrollableHeight > 0
+    ? Math.round((scrollPos / totalScrollableHeight) * 100)
+    : 0;
+  const navToTop = document.querySelector("#nav-totop");
+  const rsToTop = document.querySelector(".rs_show .top i");
+  const percentDisplay = document.querySelector("#percent");
+  const endTarget =
+    document.getElementById("post-comment") || document.getElementById("footer");
+  const isNearEnd = endTarget
+    ? window.scrollY + docEl.clientHeight >= endTarget.offsetTop
+    : false;
 
-      document.body.style.overflow = isFullpage ? 'hidden' : ''
-      clickEle.classList.toggle('fa-down-left-and-up-right-to-center', isFullpage)
-      clickEle.classList.toggle('fa-up-right-and-down-left-from-center', !isFullpage)
-    }
+  navToTop?.classList.toggle("long", isNearEnd || scrolledPercent > 90);
+  rsToTop?.classList.toggle("show", isNearEnd || scrolledPercent > 90);
+  if (percentDisplay) percentDisplay.textContent =
+    isNearEnd || scrolledPercent > 90
+      ? navToTop
+        ? Solitude.config.lang.backtop
+        : ""
+      : scrolledPercent;
 
-    const highlightToolsFn = e => {
-      const $target = e.target.classList
-      const currentElement = e.currentTarget
-      if ($target.contains('expand')) highlightShrinkFn(currentElement)
-      else if ($target.contains('copy-button')) highlightCopyFn(currentElement, e.target)
-      else if ($target.contains('fullpage-button')) codeFullpage(currentElement, e.target)
-    }
+  document
+    .querySelectorAll(".needEndHide")
+    .forEach((item) =>
+      item.classList.toggle("hide", totalScrollableHeight - scrollPos < 100)
+    );
+};
 
-    const expandCode = e => e.currentTarget.classList.toggle('expand-done')
+const showTodayCard = () => {
+  const el = document.getElementById("todayCard");
+  const topGroup = document.querySelector(".topGroup");
+  lifecycle.listen(topGroup, "mouseleave", () => el?.classList.remove("hide"));
+};
 
-    // 獲取隱藏狀態下元素的真實高度
-    const getActualHeight = item => {
-      if (item.offsetHeight > 0) return item.offsetHeight
+const initHomeCenter = () => {
+  const container = document.getElementById("home_center");
+  if (!container || container.dataset.initialized === "true") return;
+  container.dataset.initialized = "true";
 
-      const clone = item.cloneNode(true)
+  const banners = [...container.querySelectorAll(".home-center-banner-item")];
+  const items = [...container.querySelectorAll(".home-center-item")];
+  const indicators = [
+    ...container.querySelectorAll(".home-center-indicator"),
+  ];
+  const banner = container.querySelector(".home-center-banner");
+  const titleLink = container.querySelector(".home-center-title-link");
+  const titleTag = container.querySelector(".home-center-title-tag span");
+  const categoryBar = document.getElementById("category-bar");
+  let activeIndex = 0;
+  let scrollFrame;
 
-      clone.style.cssText = `
-        position: absolute !important;
-        visibility: hidden !important;
-        display: block !important;
-        left: 0 !important;
-        top: 0 !important;
-        pointer-events: none !important;
-        z-index: -1 !important;
-        margin: 0 !important;
-      `
-
-      item.parentNode.insertBefore(clone, item)
-      const height = clone.offsetHeight
-      clone.remove()
-      return height
-    }
-
-    const createEle = (lang, item) => {
-      const fragment = document.createDocumentFragment()
-
-      if (isShowTool) {
-        const hlTools = document.createElement('div')
-        hlTools.className = `highlight-tools ${highlightShrinkClass}`
-        hlTools.innerHTML = highlightMacStyleEle + highlightShrinkEle + lang + highlightCopyEle + highlightFullpageEle
-        btf.addEventListenerPjax(hlTools, 'click', highlightToolsFn)
-        fragment.appendChild(hlTools)
-      }
-
-      if (highlightHeightLimit && getActualHeight(item) > highlightHeightLimit + 30) {
-        const ele = document.createElement('div')
-        ele.className = 'code-expand-btn'
-        ele.innerHTML = '<i class="fas fa-angle-double-down"></i>'
-        btf.addEventListenerPjax(ele, 'click', expandCode)
-        fragment.appendChild(ele)
-      }
-
-      isNotHighlightJs ? item.parentNode.insertBefore(fragment, item) : item.insertBefore(fragment, item.firstChild)
-    }
-
-    $figureHighlight.forEach(item => {
-      let langName = ''
-      if (isNotHighlightJs) {
-        const newClassName = isPrismjs ? 'prismjs' : 'default'
-        btf.wrap(item, 'figure', { class: `highlight ${newClassName}` })
-      }
-
-      if (!highlightLang) {
-        createEle('', item)
-        return
-      }
-
-      if (isNotHighlightJs) {
-        langName = isPrismjs ? item.getAttribute('data-language') || 'Code' : item.querySelector('code').getAttribute('class').replace('language-', '')
-      } else {
-        langName = item.getAttribute('class').split(' ')[1]
-        if (langName === 'plain' || langName === undefined) langName = 'Code'
-      }
-      createEle(`<div class="code-lang">${langName}</div>`, item)
-    })
-  }
-
-  /**
-   * PhotoFigcaption
-   */
-  const addPhotoFigcaption = $article => {
-    if (!GLOBAL_CONFIG.isPhotoFigcaption) return
-    $article.querySelectorAll('img').forEach(item => {
-      const altValue = item.title || item.alt
-      if (!altValue) return
-      const ele = document.createElement('div')
-      ele.className = 'img-alt text-center'
-      ele.textContent = altValue
-      item.insertAdjacentElement('afterend', ele)
-    })
-  }
-
-  /**
-   * Lightbox
-   */
-  const runLightbox = $article => {
-    btf.loadLightbox($article.querySelectorAll('img:not(.no-lightbox)'))
-  }
-
-  /**
-   * justified-gallery 圖庫排版
-   */
-
-  const fetchUrl = async url => {
+  const getCachedColor = (src) => {
     try {
-      const response = await fetch(url)
-      if (!response.ok) throw new Error(`HTTP ${response.status}`)
-      return await response.json()
+      const cache = JSON.parse(localStorage.getItem("Solitude")) || {};
+      const item = cache.postcolor?.[src];
+      if (item && (!item.expiration || item.expiration > Date.now())) {
+        return item.value;
+      }
     } catch (error) {
-      console.error('Failed to fetch URL:', error)
-      throw error
+      return null;
     }
-  }
+    return null;
+  };
 
-  const runJustifiedGallery = (container, data, config) => {
-    const { isButton, tabs } = config
-    const limit = Math.max(1, Number(config.limit) || 20)
-    const firstLimit = Math.max(1, Number(config.firstLimit) || limit)
+  const cacheColor = (src, color) => {
+    try {
+      const cache = JSON.parse(localStorage.getItem("Solitude")) || {};
+      cache.postcolor = cache.postcolor || {};
+      cache.postcolor[src] = {
+        value: color,
+        expiration: Date.now() + 43200000,
+      };
+      localStorage.setItem("Solitude", JSON.stringify(cache));
+    } catch (error) {
+      // Color caching is optional; rendering must continue without storage.
+    }
+  };
 
-    const dataLength = data.length
-    const maxGroupKey = dataLength
-      ? Math.ceil(Math.max(0, dataLength - firstLimit) / limit) + 1
-      : 0
+  const rgbToThemeHex = ([r, g, b]) =>
+    `#${[r, g, b]
+      .map((value) =>
+        Math.floor(value * 0.8)
+          .toString(16)
+          .padStart(2, "0")
+      )
+      .join("")}`;
 
-    // Gallery configuration
-    const hasResizeObserver = typeof ResizeObserver !== 'undefined'
-    const igConfig = {
-      gap: 5,
-      isConstantSize: true,
-      sizeRange: [150, 600],
-      // Re-layout when the container width changes, e.g. sidebar toggle or tab switch
-      useResizeObserver: hasResizeObserver,
-      observeChildren: hasResizeObserver,
-      autoResize: !hasResizeObserver,
-      // Keep every item mounted, so lazyload and lightbox are not re-run on scroll back
-      useRecycle: false,
-      useTransform: true
+  const getAverageColor = (image) => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 32;
+    canvas.height = 32;
+    const context = canvas.getContext("2d", { willReadFrequently: true });
+    context.drawImage(image, 0, 0, canvas.width, canvas.height);
+    const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
+    const color = [0, 0, 0];
+    let count = 0;
+    for (let index = 0; index < pixels.length; index += 4) {
+      if (pixels[index + 3] < 128) continue;
+      color[0] += pixels[index];
+      color[1] += pixels[index + 1];
+      color[2] += pixels[index + 2];
+      count++;
+    }
+    return count ? color.map((value) => Math.round(value / count)) : null;
+  };
+
+  const normalizeHomeCenterColor = (value) => {
+    const match = value?.match(/^#([0-9a-f]{6})$/i);
+    if (!match) return value;
+    const number = parseInt(match[1], 16);
+    const rgb = [number >> 16, (number >> 8) & 0xff, number & 0xff];
+    const brightness = Math.round(
+      (rgb[0] * 299 + rgb[1] * 587 + rgb[2] * 114) / 1000
+    );
+    if (brightness >= 125) return value;
+    return `#${rgb
+      .map((channel) => Math.min(channel + 50, 255).toString(16).padStart(2, "0"))
+      .join("")}`;
+  };
+
+  const applyItemColor = (index, color) => {
+    if (!color || !banners[index]) return;
+    const colorOp = `color-mix(in srgb, ${color} 14%, transparent)`;
+    const colorDeep = `color-mix(in srgb, ${color} 87%, transparent)`;
+    banners[index].style.setProperty("--home-center-theme", color);
+    banners[index].style.setProperty("--home-center-theme-op", colorOp);
+    banners[index].style.setProperty("--home-center-theme-op-deep", colorDeep);
+    items[index]?.style.setProperty("--item-theme", color);
+    items[index]?.style.setProperty("--item-theme-op", colorOp);
+    items[index]?.style.setProperty("--item-theme-op-deep", colorDeep);
+    if (activeIndex === index) select(index);
+  };
+
+  const extractItemColor = (index, sourceImage) => {
+    if (banners[index].dataset.color) return;
+    const src = sourceImage.currentSrc || sourceImage.src;
+    if (!src) return;
+    const cachedColor = getCachedColor(src);
+    if (cachedColor) {
+      applyItemColor(index, normalizeHomeCenterColor(cachedColor));
+      return;
     }
 
-    const ig = new InfiniteGrid.JustifiedInfiniteGrid(container, igConfig)
-    let isLayoutHidden = false
-
-    // Utility functions
-    const sanitizeString = str => String(str ?? '')
-      .replace(/&/g, '&amp;')
-      .replace(/"/g, '&quot;')
-      .replace(/'/g, '&#39;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-
-    // A remote gallery JSON must not be able to inject a script URL into src
-    const sanitizeUrl = url => {
-      const value = String(url ?? '').trim()
-      if (!value) return ''
-
-      let parsed
+    const image = new Image();
+    image.crossOrigin = "Anonymous";
+    image.onload = () => {
+      if (!container.isConnected) return;
       try {
-        parsed = new URL(value, window.location.href)
+        const dominantColor = window.ColorThief?.getColorSync(image);
+        const rgb = dominantColor ? dominantColor.array() : getAverageColor(image);
+        if (!rgb) return;
+        const color = rgbToThemeHex(rgb);
+        cacheColor(src, color);
+        applyItemColor(index, normalizeHomeCenterColor(color));
       } catch (error) {
-        return ''
+        // Canvas access can fail for image hosts without CORS support.
       }
+    };
+    image.onerror = () => {};
+    image.src = src;
+  };
 
-      if (parsed.protocol === 'data:') return /^data:image\//i.test(value) ? value : ''
-      return parsed.protocol === 'http:' || parsed.protocol === 'https:' ? parsed.href : ''
-    }
-
-    const createImageItem = item => {
-      const alt = item.alt ? `alt="${sanitizeString(item.alt)}"` : ''
-      const title = item.title ? `title="${sanitizeString(item.title)}"` : ''
-      const url = sanitizeString(sanitizeUrl(item.url))
-      return `<div class="item">
-        <img src="${url}" data-grid-maintained-target="true" ${alt} ${title} />
-      </div>`
-    }
-
-    const getItems = (nextGroupKey, count, isFirst = false) => {
-      const startIndex = isFirst ? (nextGroupKey - 1) * count : (nextGroupKey - 2) * count + firstLimit
-      return data.slice(startIndex, startIndex + count).map(createImageItem)
-    }
-
-    const appendItems = (nextGroupKey, count, isFirst) => {
-      ig.append(getItems(nextGroupKey, count, isFirst), nextGroupKey)
-    }
-
-    // Load more button
-    let isLoadMoreButtonShown = false
-    const addLoadMoreButton = () => {
-      if (isLoadMoreButtonShown) return
-      isLoadMoreButtonShown = true
-
-      const button = document.createElement('button')
-      button.innerHTML = `<span>${GLOBAL_CONFIG.infinitegrid.buttonText}</span><i class="fa-solid fa-arrow-down"></i>`
-
-      button.addEventListener('click', () => {
-        isLoadMoreButtonShown = false
-        button.remove()
-        btf.setLoading.add(container)
-        appendItems(ig.getGroups().length + 1, limit)
-      }, { once: true })
-
-      container.insertAdjacentElement('afterend', button)
-    }
-
-    // Event handlers
-    const handleRenderComplete = e => {
-      if (tabs) {
-        const parentNode = container.parentNode
-        if (isLayoutHidden) {
-          parentNode.style.visibility = 'visible'
-        }
-        if (container.offsetHeight === 0) {
-          parentNode.style.visibility = 'hidden'
-          isLayoutHidden = true
-        }
-      }
-
-      const { updated, isResize, mounted } = e
-
-      // Settle the loading state before the guard below, otherwise a resize only
-      // render of the last group leaves the spinner behind
-      if (ig.getGroups().length >= maxGroupKey) {
-        btf.setLoading.remove(container)
-        !tabs && ig.off('renderComplete', handleRenderComplete)
-      } else if (isButton && mounted.length) {
-        btf.setLoading.remove(container)
-        addLoadMoreButton()
-      }
-
-      if (!updated.length || !mounted.length || isResize) return
-
-      btf.loadLightbox(container.querySelectorAll('img:not(.medium-zoom-image)'))
-    }
-
-    const handleRequestAppend = btf.debounce(e => {
-      const nextGroupKey = (+e.groupKey || 0) + 1
-
-      if (nextGroupKey === 1) appendItems(nextGroupKey, firstLimit, true)
-      else appendItems(nextGroupKey, limit)
-
-      if (nextGroupKey === maxGroupKey) ig.off('requestAppend', handleRequestAppend)
-    }, 300)
-
-    btf.setLoading.add(container)
-    ig.on('renderComplete', handleRenderComplete)
-
-    if (isButton && dataLength) {
-      appendItems(1, firstLimit, true)
-    } else if (dataLength) {
-      ig.on('requestAppend', handleRequestAppend)
-      ig.renderItems()
+  const navigate = (link, event) => {
+    if (!link) return;
+    if (event?.metaKey || event?.ctrlKey) {
+      window.open(link, "_blank");
+    } else if (Solitude.pjax?.loadUrl) {
+      Solitude.navigate(link);
     } else {
-      btf.setLoading.remove(container)
+      window.location.href = link;
     }
+  };
 
-    btf.addGlobalFn('pjaxSendOnce', () => ig.destroy())
-  }
+  const select = (index) => {
+    if (!banners[index]) return;
+    activeIndex = index;
+    banners.forEach((banner, bannerIndex) => {
+      const isActive = bannerIndex === index;
+      banner.classList.toggle("active", isActive);
+      banner.setAttribute("aria-hidden", String(!isActive));
+      banner.tabIndex = isActive ? 0 : -1;
+    });
+    items.forEach((item, itemIndex) => {
+      const isActive = itemIndex === index;
+      item.classList.toggle("active", isActive);
+      item.setAttribute("aria-current", String(isActive));
+    });
+    indicators.forEach((indicator, indicatorIndex) =>
+      indicator.classList.toggle("active", indicatorIndex === index)
+    );
+    const selected = banners[index];
+    const selectedStyle = getComputedStyle(selected);
+    const color = selectedStyle.getPropertyValue("--home-center-theme").trim();
+    const colorOp = selectedStyle
+      .getPropertyValue("--home-center-theme-op")
+      .trim();
+    const colorDeep = selectedStyle
+      .getPropertyValue("--home-center-theme-op-deep")
+      .trim();
+    titleLink.textContent = selected.dataset.title;
+    titleLink.href = selected.dataset.link;
+    titleTag.textContent = selected.dataset.label;
+    container.style.setProperty("--current-theme", color);
+    container.style.setProperty("--current-theme-op", colorOp);
+    container.style.setProperty("--current-theme-op-deep", colorDeep);
+    categoryBar?.style.setProperty("--current-banner-theme", color);
+  };
 
-  // Keep the gallery visible and explain why it is empty instead of hiding it
-  const showGalleryError = element => {
-    if (element.classList.contains('loaded')) return
-    element.classList.add('loaded')
-    const errorElement = document.createElement('div')
-    errorElement.className = 'gallery-error'
-    errorElement.textContent = GLOBAL_CONFIG.infinitegrid.errorText || 'Failed to load gallery'
-    element.appendChild(errorElement)
-  }
-
-  const addJustifiedGallery = async (elements, tabs = false) => {
-    if (!elements.length) return
-
-    const initGallery = async () => {
-      for (const element of elements) {
-        if (btf.isHidden(element) || element.classList.contains('loaded')) continue
-
-        const config = {
-          isButton: element.getAttribute('data-button') === 'true',
-          limit: parseInt(element.getAttribute('data-limit'), 10),
-          firstLimit: parseInt(element.getAttribute('data-first'), 10),
-          tabs
-        }
-
-        const container = element.firstElementChild
-        // A broken markup should not stop the remaining galleries from rendering
-        if (!container) {
-          showGalleryError(element)
-          continue
-        }
-
-        const content = container.textContent
-        let data
-        try {
-          data = element.getAttribute('data-type') === 'url' ? await fetchUrl(content) : JSON.parse(content)
-          if (!Array.isArray(data)) throw new TypeError('Gallery data must be an array')
-        } catch (error) {
-          console.error('Gallery data parsing failed:', error)
-          container.textContent = ''
-          showGalleryError(element)
-          continue
-        }
-
-        // Clear the source data only after it has been parsed successfully
-        container.textContent = ''
-        runJustifiedGallery(container, data, config)
-        element.classList.add('loaded')
-      }
-    }
-
-    if (typeof InfiniteGrid === 'function') {
-      await initGallery()
-    } else {
-      try {
-        await btf.getScript(GLOBAL_CONFIG.infinitegrid.js)
-        await initGallery()
-      } catch (error) {
-        console.error('Gallery failed to load InfiniteGrid:', error)
-        elements.forEach(element => !btf.isHidden(element) && showGalleryError(element))
-      }
-    }
-  }
-
-  /**
-   * rightside scroll percent
-   */
-  const rightsideScrollPercent = currentTop => {
-    const scrollPercent = btf.getScrollPercent(currentTop, document.body)
-
-    if (!goUpElement || !scrollPercentElement) return
-    if (scrollPercent < 95) {
-      goUpElement.classList.add('show-percent')
-      scrollPercentElement.textContent = scrollPercent
-    } else {
-      goUpElement.classList.remove('show-percent')
-    }
-  }
-
-  /**
-   * 滾動處理
-   */
-  const scrollFn = () => {
-    const $rightside = document.getElementById('rightside')
-    let initTop = 0
-    const $header = document.getElementById('page-header')
-    const isChatBtn = typeof window.chatBtn !== 'undefined'
-    const isShowPercent = GLOBAL_CONFIG.percent.rightside
-
-    // 檢查文檔高度是否小於視窗高度
-    const checkDocumentHeight = () => {
-      if (document.body.scrollHeight <= window.innerHeight + 56) {
-        $rightside.classList.add('rightside-show')
-        return true
-      }
-      return false
-    }
-
-    // find the scroll direction
-    const scrollDirection = currentTop => {
-      const result = currentTop > initTop // true is down & false is up
-      initTop = currentTop
-      return result
-    }
-
-    let flag = ''
-    const scrollTask = btf.rafThrottle(() => {
-      if (checkDocumentHeight()) return
-
-      const currentTop = window.scrollY || document.documentElement.scrollTop
-      const isDown = scrollDirection(currentTop)
-      if (currentTop > 56) {
-        if (flag === '') {
-          $header.classList.add('nav-fixed')
-          $rightside.classList.add('rightside-show')
-        }
-
-        if (isDown) {
-          if (flag !== 'down') {
-            $header.classList.remove('nav-visible')
-            isChatBtn && window.chatBtn.hide()
-            flag = 'down'
-          }
-        } else {
-          if (flag !== 'up') {
-            $header.classList.add('nav-visible')
-            isChatBtn && window.chatBtn.show()
-            flag = 'up'
-          }
-        }
+  items.forEach((item, index) => {
+    item.addEventListener("mouseenter", () => select(index));
+    item.addEventListener("focusin", () => select(index));
+  });
+  banners.forEach((item, index) => {
+    let pointerType = "";
+    item.addEventListener(
+      "pointerdown",
+      (event) => (pointerType = event.pointerType),
+      true
+    );
+    item.addEventListener("click", (event) => {
+      if (pointerType === "touch" && window.innerWidth <= 768) {
+        event.preventDefault();
+        select(index);
       } else {
-        flag = ''
-        if (currentTop === 0) {
-          $header.classList.remove('nav-fixed', 'nav-visible')
-        }
-        $rightside.classList.remove('rightside-show')
+        navigate(item.dataset.link, event);
       }
-
-      isShowPercent && rightsideScrollPercent(currentTop)
-    })
-
-    checkDocumentHeight()
-    btf.addEventListenerPjax(window, 'scroll', scrollTask, { passive: true })
-  }
-
-  /**
-  * toc, anchor
-  */
-  const scrollFnToDo = $article => {
-    const isToc = GLOBAL_CONFIG_SITE.isToc
-    const isAnchor = GLOBAL_CONFIG.isAnchor
-
-    if (!($article && (isToc || isAnchor))) return
-
-    let $tocLink, $cardToc, autoScrollToc, $tocPercentage, isExpand
-
-    if (isToc) {
-      const $cardTocLayout = document.getElementById('card-toc')
-      $cardToc = $cardTocLayout.querySelector('.toc-content')
-      $tocLink = $cardToc.querySelectorAll('.toc-link')
-      $tocPercentage = $cardTocLayout.querySelector('.toc-percentage')
-      isExpand = $cardToc.classList.contains('is-expand')
-
-      const tocItemClickFn = e => {
-        const target = e.target.closest('.toc-link')
-        if (!target) return
-
-        e.preventDefault()
-        btf.scrollToDest(btf.getEleTop(document.getElementById(decodeURI(target.getAttribute('href')).replace('#', ''))), 300)
-        if (window.innerWidth < 900) {
-          $cardTocLayout.classList.remove('open')
-        }
+      pointerType = "";
+    });
+    item.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        navigate(item.dataset.link, event);
       }
-
-      btf.addEventListenerPjax($cardToc, 'click', tocItemClickFn)
-
-      autoScrollToc = item => {
-        const sidebarHeight = $cardToc.clientHeight
-        const itemOffsetTop = item.offsetTop
-        const itemHeight = item.clientHeight
-        const scrollTop = $cardToc.scrollTop
-        const offset = itemOffsetTop - scrollTop
-        const middlePosition = (sidebarHeight - itemHeight) / 2
-
-        if (offset !== middlePosition) {
-          $cardToc.scrollTop = scrollTop + (offset - middlePosition)
-        }
-      }
-
-      $cardToc.style.display = 'block'
+    });
+  });
+  indicators.forEach((indicator, index) => {
+    indicator.addEventListener("click", (event) => {
+      event.preventDefault();
+      select(index);
+      banner.scrollTo({ left: banner.clientWidth * index, behavior: "smooth" });
+    });
+  });
+  banner.addEventListener("scroll", () => {
+    cancelAnimationFrame(scrollFrame);
+    scrollFrame = requestAnimationFrame(() => {
+      if (window.innerWidth > 768 || !banner.clientWidth) return;
+      select(Math.round(banner.scrollLeft / banner.clientWidth));
+    });
+  });
+  select(0);
+  banners.forEach((item, index) => {
+    if (item.dataset.color) return;
+    const image = item.querySelector(".home-center-cover-img");
+    if (!image) return;
+    if (image.complete && image.naturalWidth) {
+      extractItemColor(index, image);
+    } else {
+      image.addEventListener("load", () => extractItemColor(index, image), {
+        once: true,
+      });
     }
+  });
+};
 
-    const $articleList = $article.querySelectorAll('h1,h2,h3,h4,h5,h6')
-    if (!$articleList.length) return
-
-    let activeTocItem = null
-    let activeParentItems = []
-
-    const updateTocUI = currentId => {
-      const encodedAnchor = currentId ? '#' + encodeURI(decodeURI(currentId)) : ''
-      if (isAnchor) btf.updateAnchor(encodedAnchor)
-
-      if (!isToc) return
-
-      if (activeTocItem) activeTocItem.classList.remove('active')
-      activeParentItems.forEach(i => i.classList.remove('active'))
-      activeParentItems = []
-
-      if (!currentId) {
-        activeTocItem = null
-        return
-      }
-
-      const targetLink = Array.from($tocLink).find(link => {
-        const href = link.getAttribute('href')
-        if (!href) return false
-        return decodeURI(href).replace('#', '') === decodeURI(currentId)
+const initTooltip = () => {
+  const tooltip =
+    document.querySelector(".custom-tooltip") ||
+    document.body.appendChild(
+      Object.assign(document.createElement("div"), {
+        className: "custom-tooltip",
       })
+    );
 
-      if (!targetLink) return
+  tooltip.style.opacity = "0";
+  tooltip.style.backdropFilter = "none";
+  if (!window.matchMedia("(hover: hover)").matches) return;
 
-      targetLink.classList.add('active')
-      activeTocItem = targetLink
-      setTimeout(() => autoScrollToc(targetLink), 0)
+  const rootFontSize = parseFloat(
+    getComputedStyle(document.documentElement).fontSize
+  );
 
-      if (!isExpand) {
-        let parent = targetLink.parentNode
-        while (!parent.matches('.toc')) {
-          if (parent.matches('li')) {
-            parent.classList.add('active')
-            activeParentItems.push(parent)
-          }
-          parent = parent.parentNode
+  document.querySelectorAll("[heotip]").forEach((element) => {
+    if (element.dataset.tooltipInitialized === "true") return;
+    element.dataset.tooltipInitialized = "true";
+
+    element.addEventListener("mouseenter", () => {
+      tooltip.textContent = element.getAttribute("heotip");
+      tooltip.style.left = "0";
+      tooltip.style.top = "0";
+      tooltip.style.backdropFilter = "blur(10px)";
+      tooltip.style.opacity = "1";
+
+      const targetRect = element.getBoundingClientRect();
+      const tooltipRect = tooltip.getBoundingClientRect();
+      const gap = 10;
+      const maxLeft = window.innerWidth - tooltipRect.width - rootFontSize;
+      const centeredLeft =
+        targetRect.left + (targetRect.width - tooltipRect.width) / 2;
+      const left = Math.max(rootFontSize, Math.min(centeredLeft, maxLeft));
+      const preferredTop =
+        targetRect.top >= tooltipRect.height + gap
+          ? targetRect.top - tooltipRect.height - gap
+          : targetRect.bottom + gap;
+      const maxTop = window.innerHeight - tooltipRect.height - rootFontSize;
+      const top = Math.max(rootFontSize, Math.min(preferredTop, maxTop));
+
+      tooltip.style.left = `${left}px`;
+      tooltip.style.top = `${top}px`;
+    });
+
+    element.addEventListener("mouseleave", () => {
+      tooltip.style.backdropFilter = "none";
+      tooltip.style.opacity = "0";
+    });
+  });
+};
+
+const initObserver = () => {
+  const commentElement = document.getElementById("post-comment");
+  const paginationElement = document.getElementById("pagination");
+  const commentBarrageElement = document.querySelector(".comment-barrage");
+
+  if (commentElement && paginationElement) {
+    const observer = new IntersectionObserver((entries) => {
+      entries.forEach((entry) => {
+        paginationElement.classList.toggle("show-window", entry.isIntersecting);
+        if (Solitude.config.comment?.commentBarrage && commentBarrageElement) {
+          commentBarrageElement.style.bottom = entry.isIntersecting
+            ? "-200px"
+            : "0px";
         }
+      });
+    });
+    observer.observe(commentElement);
+    lifecycle.add(() => observer.disconnect());
+  }
+};
+
+const addCopyright = () => {
+  if (!Solitude.config.copyright) return;
+  const { limit, author, link, source, info } = Solitude.config.copyright;
+
+  document.body.addEventListener("copy", (e) => {
+    e.preventDefault();
+    const copyText = window.getSelection().toString();
+    const text =
+      copyText.length > limit
+        ? `${copyText}\n\n${author}\n${link}${window.location.href}\n${source}\n${info}`
+        : copyText;
+    e.clipboardData.setData("text", text);
+  });
+};
+
+const asideStatus = () => {
+  const status = Solitude.saveToLocal.get("aside-status");
+  document.documentElement.classList.toggle("hide-aside", status === "hide");
+};
+
+function initThemeColor() {
+  const currentTop = window.scrollY || document.documentElement.scrollTop;
+  const themeColor =
+    currentTop > 0
+      ? "--efu-card-bg"
+      : Solitude.page.is_post
+      ? "--efu-main"
+      : "--efu-background";
+  applyThemeColor(
+    getComputedStyle(document.documentElement).getPropertyValue(themeColor)
+  );
+}
+
+Solitude.initThemeColor = initThemeColor;
+
+function applyThemeColor(color) {
+  const themeColorMeta = document.querySelector('meta[name="theme-color"]');
+  const appleMobileWebAppMeta = document.querySelector(
+    'meta[name="apple-mobile-web-app-status-bar-style"]'
+  );
+  themeColorMeta?.setAttribute("content", color);
+  appleMobileWebAppMeta?.setAttribute("content", color);
+  if (window.matchMedia("(display-mode: standalone)").matches) {
+    document.body.style.backgroundColor = color;
+  }
+}
+
+const handleThemeChange = (mode) => {
+  const themeChange = window.globalFn?.themeChange || {};
+  Object.values(themeChange).forEach((fn) => fn(mode));
+  lifecycle.emit("themeChange", { mode });
+};
+
+const actions = {
+  lastWittyWord: "",
+  wasPageHidden: false,
+  musicPlaying: false,
+  consoleNavState: null,
+  randomPost() {
+    const posts = Solitude.config.random_posts || [];
+    if (!posts.length) return;
+    Solitude.navigate(`${Solitude.config.root}${posts[Solitude.randomNum(posts.length)]}`);
+  },
+  noop() {},
+  navigateTo(url) {
+    Solitude.navigate(url);
+  },
+  openExternal(url) {
+    if (url) window.open(url, "_blank", "noopener");
+  },
+  toggleTargetClass(target, event, element) {
+    const selector = target || element?.dataset.solitudeTarget;
+    const className = element?.dataset.solitudeClass || "show";
+    document.querySelector(selector)?.classList.toggle(className);
+  },
+  setTargetClass(target, event, element) {
+    const selector = target || element?.dataset.solitudeTarget;
+    const className = element?.dataset.solitudeClass || "show";
+    const enabled = element?.dataset.solitudeEnabled !== "false";
+    document
+      .querySelectorAll(selector)
+      .forEach((item) => item.classList.toggle(className, enabled));
+  },
+  showReward() {
+    document
+      .querySelectorAll(".reward-main")
+      .forEach((item) => { item.style.display = "flex"; });
+    const quitBox = document.getElementById("quit-box");
+    if (quitBox) quitBox.style.display = "flex";
+  },
+  hideReward() {
+    document
+      .querySelectorAll(".reward-main")
+      .forEach((item) => { item.style.display = "none"; });
+    const quitBox = document.getElementById("quit-box");
+    if (quitBox) quitBox.style.display = "none";
+  },
+  runConfiguredAction(command) {
+    const source = String(command || "").trim().replace(/;$/, "");
+    const call = source.match(/^(?:Solitude\.)?([A-Za-z_$][\w$]*)\(\)$/);
+    if (call && typeof Solitude[call[1]] === "function") {
+      Solitude[call[1]]();
+    } else {
+      const navigation = source.match(/^(?:pjax\.loadUrl|Solitude\.navigate)\((['"])(.*?)\1\)$/);
+      if (navigation) Solitude.navigate(navigation[2]);
+    }
+    Solitude.hideRightMenu?.();
+  },
+  scrollTo(elementId) {
+    const targetElement = document.getElementById(elementId);
+    if (targetElement) {
+      const targetPosition =
+        targetElement.getBoundingClientRect().top + window.pageYOffset - 80;
+      window.scroll({ top: targetPosition, behavior: "smooth" });
+    }
+  },
+  syncMusicState(isPlaying) {
+    const $music = document.getElementById("nav-music");
+    const $console = document.getElementById("consoleMusic");
+    this.musicPlaying = Boolean(isPlaying);
+
+    $music?.classList.toggle("playing", this.musicPlaying);
+    $music?.classList.toggle("stretch", this.musicPlaying);
+    $console?.classList.toggle("on", this.musicPlaying);
+
+    if (Solitude.rightMenu?.menuItems?.music?.[0]) {
+      const $rmText = document.querySelector("#menu-music-toggle span");
+      const $rmIcon = document.querySelector("#menu-music-toggle i");
+      if ($rmText) {
+        const label = this.musicPlaying
+          ? Solitude.config.right_menu.music.stop
+          : Solitude.config.right_menu.music.start;
+        Solitude.rightMenu.setLabel($rmText, label);
+      }
+      if ($rmIcon) {
+        $rmIcon.className = `solitude fas ${this.musicPlaying ? "fa-pause" : "fa-play"}`;
       }
     }
-
-    const observerOptions = {
-      root: null,
-      rootMargin: '-60px 0px -80% 0px',
-      threshold: 0
+  },
+  musicBind() {
+    const $meting = document.querySelector("#nav-music meting-js");
+    const aplayer = $meting?.aplayer;
+    if (!aplayer) {
+      this.isMusicBind = false;
+      return null;
     }
 
-    const observer = new IntersectionObserver(entries => {
-      entries.forEach(entry => {
+    this.isMusicBind = true;
+    if (!aplayer.solitudeCapsuleBound) {
+      aplayer.on("play", () => this.syncMusicState(true));
+      aplayer.on("pause", () => this.syncMusicState(false));
+      aplayer.on("ended", () => this.syncMusicState(false));
+      aplayer.on("loadeddata", () => {
+        if (typeof coverColor === "function") coverColor(true);
+        this.syncMusicState(Boolean(aplayer.audio && !aplayer.audio.paused));
+      });
+      aplayer.solitudeCapsuleBound = true;
+    }
+
+    this.syncMusicState(Boolean(aplayer.audio && !aplayer.audio.paused));
+    return aplayer;
+  },
+  handleMusicClick(event) {
+    if (event.target?.closest?.(".music-control-btn")) return;
+    if (!this.musicPlaying) this.musicToggle();
+  },
+  musicToggle(isMeting = true) {
+    const aplayer = this.musicBind();
+    if (!aplayer) return;
+
+    const shouldPlay = Boolean(aplayer.audio?.paused);
+    if (!isMeting) {
+      this.syncMusicState(shouldPlay);
+      return;
+    }
+
+    shouldPlay ? aplayer.play() : aplayer.pause();
+  },
+  musicSkipBack() {
+    document.querySelector("#nav-music meting-js")?.aplayer?.skipBack();
+  },
+  musicSkipForward() {
+    document.querySelector("#nav-music meting-js")?.aplayer?.skipForward();
+  },
+  switchCommentBarrage() {
+    const commentBarrageElement = document.querySelector(".comment-barrage");
+    const consoleCommentBarrage = document.querySelector(
+      "#consoleCommentBarrage"
+    );
+    if (!commentBarrageElement) return;
+
+    const isDisplayed =
+      window.getComputedStyle(commentBarrageElement).display === "flex";
+    commentBarrageElement.style.display = isDisplayed ? "none" : "flex";
+    consoleCommentBarrage?.classList.toggle("on", !isDisplayed);
+    Solitude.saveToLocal.set("commentBarrageSwitch", !isDisplayed, 0.2);
+    if (Solitude.rightMenu?.menuItems.barrage) {
+      Solitude.rightMenu.barrage(isDisplayed);
+    }
+  },
+  switchHideAside() {
+    const htmlClassList = document.documentElement.classList;
+    const consoleHideAside = document.querySelector("#consoleHideAside");
+    const isHideAside = htmlClassList.contains("hide-aside");
+    Solitude.saveToLocal.set("aside-status", isHideAside ? "show" : "hide", 1);
+    htmlClassList.toggle("hide-aside");
+    consoleHideAside.classList.toggle("on", !isHideAside);
+  },
+  switchKeyboard() {
+    this.sco_keyboards = !this.sco_keyboards;
+    const consoleKeyboard = document.querySelector("#consoleKeyboard");
+    const keyboardFunction = this.sco_keyboards ? openKeyboard : closeKeyboard;
+    consoleKeyboard?.classList.toggle("on", this.sco_keyboards);
+    keyboardFunction();
+    localStorage.setItem("keyboard", this.sco_keyboards);
+    document.getElementById("keyboard-tips")?.classList.remove("show");
+  },
+  initConsoleState() {
+    const consoleHideAside = document.querySelector("#consoleHideAside");
+    if (!consoleHideAside) return;
+    consoleHideAside.classList.toggle(
+      "on",
+      document.documentElement.classList.contains("hide-aside")
+    );
+  },
+  changeWittyWord() {
+    const greetings = Solitude.config.aside.witty_words || [];
+    if (greetings.length === 0) {
+      document.getElementById("sayhi").textContent = "Solitude";
+      this.lastWittyWord = null;
+      return;
+    }
+    const greetingElement = document.getElementById("sayhi");
+    let randomGreeting;
+    if (greetings.length === 1) {
+      randomGreeting = greetings[0];
+    } else {
+      do {
+        randomGreeting = greetings[Math.floor(Math.random() * greetings.length)];
+      } while (randomGreeting === this.lastWittyWord);
+    }
+    greetingElement.textContent = randomGreeting;
+    this.lastWittyWord = randomGreeting;
+  },
+  switchDarkMode() {
+    const isDarkMode =
+      document.documentElement.getAttribute("data-theme") === "dark";
+    const newMode = isDarkMode ? "light" : "dark";
+    document.documentElement.setAttribute("data-theme", newMode);
+    Solitude.saveToLocal.set("theme", newMode, 0.02);
+    Solitude.snackbarShow(Solitude.config.lang.theme[newMode], false, 2000);
+    if (Solitude.rightMenu) {
+      Solitude.rightMenu.mode(!isDarkMode);
+      Solitude.rightMenu.hideRightMenu();
+    }
+    handleThemeChange(newMode);
+  },
+  hideTodayCard: () =>
+    document.getElementById("todayCard").classList.add("hide"),
+  toTop: () => Solitude.scrollToDest(0),
+  showConsole() {
+    const consoleElement = document.getElementById("console");
+    if (!consoleElement || consoleElement.classList.contains("show")) return;
+
+    const header = document.getElementById("page-header");
+    if (header) {
+      this.consoleNavState = {
+        fixed: header.classList.contains("nav-fixed"),
+        visible: header.classList.contains("nav-visible"),
+      };
+      header.classList.add("nav-fixed");
+      header.classList.remove("nav-visible");
+      header.classList.add("console-open");
+    }
+
+    consoleElement.classList.add("show");
+    document
+      .querySelector("#nav-console .console_switchbutton")
+      ?.classList.add("console-open");
+  },
+  hideConsole() {
+    const consoleElement = document.getElementById("console");
+    if (!consoleElement?.classList.contains("show")) return;
+
+    consoleElement.classList.remove("show");
+    document
+      .querySelector("#nav-console .console_switchbutton")
+      ?.classList.remove("console-open");
+
+    const header = document.getElementById("page-header");
+    if (header && this.consoleNavState) {
+      header.classList.remove("console-open");
+      header.classList.toggle("nav-fixed", this.consoleNavState.fixed);
+      header.classList.toggle("nav-visible", this.consoleNavState.visible);
+    }
+    this.consoleNavState = null;
+  },
+  toggleConsole() {
+    const consoleElement = document.getElementById("console");
+    if (consoleElement?.classList.contains("show")) {
+      this.hideConsole();
+    } else {
+      this.showConsole();
+    }
+  },
+  onConsoleCardGroupClick(event) {
+    if (event.target.closest?.(".console-card")) return;
+    this.hideConsole();
+  },
+  onNavBlankClickCloseConsole(event) {
+    if (!document.getElementById("console")?.classList.contains("show")) return;
+    if (
+      event.target.closest?.(
+        "a, button, .back-home-button, .menus_item, #page-name"
+      )
+    ) {
+      return;
+    }
+    this.hideConsole();
+  },
+  refreshWaterFall() {
+    const allElements = [...document.querySelectorAll(".waterfall")];
+    const elements = allElements.filter(
+      (element) => element.dataset.solitudeWaterfall !== "true"
+    );
+    if (!elements.length) return;
+    elements.forEach((element) => {
+      element.dataset.solitudeWaterfall = "true";
+    });
+
+    const timers = new Set();
+    const observer = new IntersectionObserver((entries) => {
+      entries.forEach((entry) => {
         if (entry.isIntersecting) {
-          updateTocUI(entry.target.id)
+          observer.unobserve(entry.target);
+          const timer = setTimeout(() => {
+            timers.delete(timer);
+            if (!entry.target.isConnected) return;
+            waterfall(entry.target).then(() => {
+              if (entry.target.isConnected) entry.target.classList.add("show");
+            });
+          }, 300);
+          timers.add(timer);
         }
-      })
-    }, observerOptions)
-
-    $articleList.forEach(ele => observer.observe(ele))
-
-    const scrollHandler = btf.rafThrottle(() => {
-      const currentTop = window.scrollY || document.documentElement.scrollTop
-
-      if (isToc && GLOBAL_CONFIG.percent.toc) {
-        $tocPercentage.textContent = btf.getScrollPercent(currentTop, $article, false)
-      }
-
-      if (currentTop === 0) {
-        updateTocUI('')
-      } else if (currentTop + window.innerHeight >= document.documentElement.scrollHeight - 10) {
-        const lastHeader = $articleList[$articleList.length - 1]
-        updateTocUI(lastHeader.id)
-      }
-    })
-
-    btf.addEventListenerPjax(window, 'scroll', scrollHandler, { passive: true })
-
-    btf.addGlobalFn('pjaxSendOnce', () => {
-      observer.disconnect()
-    })
-  }
-
-  const handleThemeChange = mode => {
-    const globalFn = window.globalFn || {}
-    const themeChange = globalFn.themeChange
-    if (!themeChange) return
-
-    Object.keys(themeChange).forEach(key => {
-      const fn = themeChange[key]
-      if (typeof fn !== 'function') return
-
-      if (['disqus', 'disqusjs'].includes(key)) {
-        setTimeout(() => fn(mode), 300)
-      } else {
-        fn(mode)
-      }
-    })
-  }
-
-  /**
-   * Rightside
-   */
-  const rightSideFn = {
-    readmode: () => { // read mode
-      if (document.querySelector('.exit-readmode')) return
-      const $body = document.body
-      const newEle = document.createElement('button')
-
-      const exitReadMode = () => {
-        $body.classList.remove('read-mode')
-        newEle.remove()
-        newEle.removeEventListener('click', exitReadMode)
-      }
-
-      $body.classList.add('read-mode')
-      newEle.type = 'button'
-      newEle.className = 'exit-readmode'
-      newEle.innerHTML = '<i class="fas fa-sign-out-alt"></i>'
-      newEle.addEventListener('click', exitReadMode)
-      $body.appendChild(newEle)
-      btf.addGlobalFn('pjaxSendOnce', exitReadMode, 'exitReadMode')
-    },
-    darkmode: () => { // switch between light and dark mode
-      const willChangeMode = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark'
-      if (willChangeMode === 'dark') {
-        btf.activateDarkMode()
-        GLOBAL_CONFIG.Snackbar !== undefined && btf.snackbarShow(GLOBAL_CONFIG.Snackbar.day_to_night)
-      } else {
-        btf.activateLightMode()
-        GLOBAL_CONFIG.Snackbar !== undefined && btf.snackbarShow(GLOBAL_CONFIG.Snackbar.night_to_day)
-      }
-      btf.saveToLocal.set('theme', willChangeMode, 2)
-      handleThemeChange(willChangeMode)
-    },
-    'rightside-config': item => { // Show or hide rightside-hide-btn
-      const hideLayout = item.firstElementChild
-      if (hideLayout.classList.contains('show')) {
-        hideLayout.classList.add('status')
-        setTimeout(() => {
-          hideLayout.classList.remove('status')
-        }, 300)
-      }
-
-      hideLayout.classList.toggle('show')
-    },
-    'go-up': () => { // Back to top
-      btf.scrollToDest(0, 500)
-    },
-    'hide-aside-btn': () => { // Hide aside
-      const $htmlDom = document.documentElement.classList
-      const saveStatus = $htmlDom.contains('hide-aside') ? 'show' : 'hide'
-      btf.saveToLocal.set('aside-status', saveStatus, 2)
-      $htmlDom.toggle('hide-aside')
-    },
-    'mobile-toc-button': (p, item) => { // Show mobile toc
-      const tocEle = document.getElementById('card-toc')
-      tocEle.style.transition = 'transform 0.3s ease-in-out'
-
-      const tocEleHeight = tocEle.clientHeight
-      const btData = item.getBoundingClientRect()
-
-      const tocEleBottom = window.innerHeight - btData.bottom - 30
-      if (tocEleHeight > tocEleBottom) {
-        tocEle.style.transformOrigin = `right ${tocEleHeight - tocEleBottom - btData.height / 2}px`
-      }
-
-      tocEle.classList.toggle('open')
-      tocEle.addEventListener('transitionend', () => {
-        tocEle.style.cssText = ''
-      }, { once: true })
-    },
-    'chat-btn': () => { // Show chat
-      window.chatBtnFn()
-    },
-    translateLink: () => { // switch between traditional and simplified chinese
-      window.translateFn.translatePage()
+      });
+    });
+    elements.forEach((element) => observer.observe(element));
+    lifecycle.add(() => {
+      observer.disconnect();
+      timers.forEach(clearTimeout);
+    });
+  },
+  addRuntime() {
+    const el = document.getElementById("runtimeshow");
+    if (el && Solitude.config.runtime) {
+      el.innerText =
+        Solitude.timeDiff(new Date(Solitude.config.runtime), new Date()) +
+        Solitude.config.lang.day;
     }
-  }
-
-  document.getElementById('rightside').addEventListener('click', e => {
-    const $target = e.target.closest('[id]')
-    if ($target && rightSideFn[$target.id]) {
-      rightSideFn[$target.id](e.currentTarget, $target)
-    }
-  })
-
-  /**
-   * menu
-   * 側邊欄sub-menu 展開/收縮
-   */
-  const clickFnOfSubMenu = () => {
-    const handleClickOfSubMenu = e => {
-      const target = e.target.closest('.site-page.group')
-      if (!target) return
-      target.classList.toggle('hide')
-    }
-
-    const menusItems = document.querySelector('#sidebar-menus .menus_items')
-    menusItems && menusItems.addEventListener('click', handleClickOfSubMenu)
-  }
-
-  /**
-   * 手机端目录点击
-   */
-  const openMobileMenu = () => {
-    const toggleMenu = document.getElementById('toggle-menu')
-    if (!toggleMenu) return
-    btf.addEventListenerPjax(toggleMenu, 'click', () => { sidebarFn.open() })
-  }
-
-  /**
- * 複製時加上版權信息
- */
-  const addCopyright = () => {
-    const { limitCount, languages } = GLOBAL_CONFIG.copyright
-
-    const handleCopy = e => {
-      e.preventDefault()
-      const copyFont = window.getSelection(0).toString()
-      let textFont = copyFont
-      if (copyFont.length > limitCount) {
-        textFont = `${copyFont}\n\n\n${languages.author}\n${languages.link}${window.location.href}\n${languages.source}\n${languages.info}`
+  },
+  toTalk(txt) {
+    const inputs = [
+      "#wl-edit",
+      ".el-textarea__inner",
+      "#veditor",
+      ".atk-textarea",
+    ];
+    inputs.forEach((selector) => {
+      const el = document.querySelector(selector);
+      if (el) {
+        el.dispatchEvent(
+          new Event("input", { bubble: true, cancelable: true })
+        );
+        el.value = "> " + txt.replace(/\n/g, "\n> ") + "\n\n";
+        Solitude.scrollToDest(
+          Solitude.getEleTop(document.getElementById("post-comment")),
+          300
+        );
+        el.focus();
+        el.setSelectionRange(-1, -1);
       }
-      if (e.clipboardData) {
-        return e.clipboardData.setData('text', textFont)
-      } else {
-        return window.clipboardData.setData('text', textFont)
+    });
+    Solitude.snackbarShow(Solitude.config.lang.totalk, false, 2000);
+  },
+  initbbtalk() {
+    const bberTalkElement = document.querySelector("#bber-talk");
+    if (bberTalkElement) {
+      new Swiper(".swiper-container", {
+        direction: "vertical",
+        loop: true,
+        autoplay: {
+          delay: 3000,
+          pauseOnMouseEnter: true,
+        },
+      });
+    }
+  },
+  addPhotoFigcaption() {
+    document
+      .querySelectorAll(".article-container img:not(.gallery-item img)")
+      .forEach((image) => {
+        const captionText = image.getAttribute("alt");
+        if (captionText) {
+          image.insertAdjacentHTML(
+            "afterend",
+            `<div class="img-alt is-center">${Solitude.escapeHtml(
+              captionText
+            )}</div>`
+          );
+        }
+      });
+  },
+  scrollToComment: () =>
+    Solitude.scrollToDest(
+      Solitude.getEleTop(document.getElementById("post-comment")),
+      300
+    ),
+  setTimeState() {
+    const el = document.getElementById("sayhi");
+    if (el) {
+      const hours = new Date().getHours();
+      const lang = Solitude.config.aside.state;
+
+      const localData = getLocalData([
+        "twikoo",
+        "WALINE_USER_META",
+        "WALINE_USER",
+        "_v_Cache_Meta",
+        "ArtalkUser",
+      ]);
+
+      function getLocalData(keys) {
+        for (let key of keys) {
+          const data = localStorage.getItem(key);
+          if (data) {
+            try {
+              return JSON.parse(data);
+            } catch (error) {
+              localStorage.removeItem(key);
+            }
+          }
+        }
+        return null;
+      }
+      const nick = localData ? localData.nick || localData.display_name : null;
+
+      const prefix = this.wasPageHidden
+        ? Solitude.config.aside.witty_comment.back + nick
+        : Solitude.config.aside.witty_comment.prefix + nick;
+
+      const greetings = [
+        { start: 0, end: 5, text: nick ? prefix : lang.goodnight },
+        { start: 6, end: 10, text: nick ? prefix : lang.morning },
+        { start: 11, end: 14, text: nick ? prefix : lang.noon },
+        { start: 15, end: 18, text: nick ? prefix : lang.afternoon },
+        { start: 19, end: 24, text: nick ? prefix : lang.night },
+      ];
+      const greeting = greetings.find(
+        (g) => hours >= g.start && hours <= g.end
+      );
+      el.innerText = greeting.text;
+    }
+  },
+  tagPageActive() {
+    const decodedPath = decodeURIComponent(window.location.pathname);
+    const isTagPage = /\/tags\/.*?\//.test(decodedPath);
+    if (isTagPage) {
+      const tag = decodedPath.split("/").slice(-2, -1)[0];
+      const tagElement = document.getElementById(tag);
+      if (tagElement) {
+        document.querySelectorAll("a.select").forEach((link) => {
+          link.classList.remove("select");
+        });
+        tagElement.classList.add("select");
       }
     }
-
-    document.body.addEventListener('copy', handleCopy)
-  }
-
-  /**
-   * 網頁運行時間
-   */
-  const addRuntime = () => {
-    const $runtimeCount = document.getElementById('runtimeshow')
-    if ($runtimeCount) {
-      const publishDate = $runtimeCount.getAttribute('data-publishDate')
-      $runtimeCount.textContent = `${btf.diffDate(publishDate)} ${GLOBAL_CONFIG.runtime}`
-    }
-  }
-
-  /**
-   * 最後一次更新時間
-   */
-  const addLastPushDate = () => {
-    const $lastPushDateItem = document.getElementById('last-push-date')
-    if ($lastPushDateItem) {
-      const lastPushDate = $lastPushDateItem.getAttribute('data-lastPushDate')
-      $lastPushDateItem.textContent = btf.diffDate(lastPushDate, true)
-    }
-  }
-
-  /**
-   * table overflow
-   */
-  const addTableWrap = $article => {
-    const $table = $article.querySelectorAll('table')
-    if (!$table.length) return
-
-    $table.forEach(item => {
-      if (!item.closest('.highlight')) {
-        btf.wrap(item, 'div', { class: 'table-wrap' })
-      }
-    })
-  }
-
-  const clickFnOfTagHide = $article => {
-    const hideButtons = $article.querySelectorAll('.hide-button')
-    if (!hideButtons.length) return
-
-    const handleClickOfTagHide = e => {
-      const button = e.target.closest('.hide-button')
-      if (!button) return
-      button.classList.add('open')
-      addJustifiedGallery(button.nextElementSibling.querySelectorAll('.gallery-container'))
-    }
-
-    btf.addEventListenerPjax($article, 'click', handleClickOfTagHide)
-  }
-
-  const tabsFn = $article => {
-    if (!$article.querySelector('.tabs')) return
-
-    const setActiveClass = (elements, activeIndex) => {
-      elements.forEach((el, index) => el.classList.toggle('active', index === activeIndex))
-    }
-
-    const handleClick = e => {
-      const tabsRoot = e.target.closest('.tabs')
-      if (!tabsRoot) return
-
-      const navContainer = tabsRoot.firstElementChild
-      const toTopContainer = tabsRoot.lastElementChild
-
-      if (navContainer.contains(e.target)) {
-        const target = e.target.closest('button')
-        if (!target || target.classList.contains('active')) return
-
-        const navItems = [...navContainer.children]
-        const tabContents = [...navContainer.nextElementSibling.children]
-        const indexOfButton = navItems.indexOf(target)
-        setActiveClass(navItems, indexOfButton)
-        navContainer.classList.remove('no-default')
-        setActiveClass(tabContents, indexOfButton)
-        addJustifiedGallery(tabContents[indexOfButton].querySelectorAll('.gallery-container'), true)
-        return
-      }
-
-      if (toTopContainer.contains(e.target) && e.target.closest('button')) {
-        btf.scrollToDest(btf.getEleTop(tabsRoot), 300)
+  },
+  categoriesBarActive() {
+    const categoryBar = document.querySelector("#category-bar");
+    const currentPath = decodeURIComponent(window.location.pathname);
+    const isHomePage = currentPath === Solitude.config.root;
+    if (categoryBar) {
+      const categoryItems = categoryBar.querySelectorAll(".category-bar-item");
+      categoryItems.forEach((item) => item.classList.remove("select"));
+      const activeItemId = isHomePage
+        ? "category-bar-home"
+        : currentPath.split("/").slice(-2, -1)[0];
+      const activeItem = document.getElementById(activeItemId);
+      if (activeItem) {
+        activeItem.classList.add("select");
       }
     }
-
-    btf.addEventListenerPjax($article, 'click', handleClick)
-  }
-
-  const toggleCardCategory = () => {
-    const cardCategory = document.querySelector('#aside-cat-list.expandBtn')
-    if (!cardCategory) return
-
-    const handleToggleBtn = e => {
-      const target = e.target
-      if (target.nodeName === 'I') {
-        e.preventDefault()
-        target.parentNode.classList.toggle('expand')
+  },
+  scrollCategoryBarToRight() {
+    const scrollBar = document.getElementById("category-bar-items");
+    const nextElement = document.getElementById("category-bar-next");
+    if (scrollBar) {
+      const isScrollBarAtEnd = () =>
+        scrollBar.scrollLeft + scrollBar.clientWidth >=
+        scrollBar.scrollWidth - 8;
+      const scroll = () => {
+        scrollBar.scroll({
+          left: isScrollBarAtEnd() ? 0 : scrollBar.clientWidth,
+          behavior: "smooth",
+        });
+      };
+      if (scrollBar.dataset.solitudeScrollBound !== "true") {
+        scrollBar.dataset.solitudeScrollBound = "true";
+        lifecycle.listen(scrollBar, "scroll", () => {
+          clearTimeout(this.timeoutId);
+          this.timeoutId = setTimeout(() => {
+            if (nextElement) {
+              nextElement.style.transform = isScrollBarAtEnd()
+                ? "rotate(180deg)"
+                : "";
+            }
+          }, 150);
+        }, { passive: true });
       }
+      scroll();
     }
-    btf.addEventListenerPjax(cardCategory, 'click', handleToggleBtn, true)
-  }
-
-  const addPostOutdateNotice = () => {
-    const ele = document.getElementById('post-outdate-notice')
-    if (!ele) return
-
-    const { limitDay, messagePrev, messageNext, postUpdate } = JSON.parse(ele.getAttribute('data'))
-    const diffDay = btf.diffDate(postUpdate)
-    if (diffDay >= limitDay) {
-      ele.textContent = `${messagePrev} ${diffDay} ${messageNext}`
-      ele.hidden = false
+  },
+  openAllTags() {
+    document
+      .querySelectorAll(".card-allinfo .card-tag-cloud")
+      .forEach((tagCloudElement) => tagCloudElement.classList.add("all-tags"));
+    document.getElementById("more-tags-btn")?.remove();
+  },
+  listenToPageInputPress() {
+    const toGroup = document.querySelector(".toPageGroup");
+    const pageText = document.getElementById("toPageText");
+    if (!pageText) return;
+    const pageButton = document.getElementById("toPageButton");
+    const pageNumbers = document.querySelectorAll(".page-number");
+    const lastPageNumber = +(pageNumbers[pageNumbers.length - 1]?.textContent || 1);
+    if (lastPageNumber === 1) {
+      if (toGroup) toGroup.style.display = "none";
+      return;
     }
-  }
-
-  const lazyloadImg = () => {
-    window.lazyLoadInstance = new LazyLoad({
-      elements_selector: 'img',
-      threshold: 0,
-      data_src: 'lazy-src'
-    })
-
-    btf.addGlobalFn('pjaxComplete', () => {
-      window.lazyLoadInstance.update()
-    }, 'lazyload')
-  }
-
-  const relativeDate = selector => {
-    selector.forEach(item => {
-      item.textContent = btf.diffDate(item.getAttribute('datetime'), true)
-      item.style.display = 'inline'
-    })
-  }
-
-  const justifiedIndexPostUI = () => {
-    const recentPostsElement = document.getElementById('recent-posts')
-    if (!(recentPostsElement && recentPostsElement.classList.contains('masonry'))) return
-
-    const containerElement = recentPostsElement.querySelector('.recent-post-items')
-    if (!containerElement) return
-
-    const hasResizeObserver = typeof ResizeObserver !== 'undefined'
-
-    const init = () => {
-      // The page may be replaced by pjax before the script finishes loading
-      if (!recentPostsElement.isConnected) return
-
-      const masonryItem = new InfiniteGrid.MasonryInfiniteGrid(containerElement, {
-        gap: { vertical: 20 },
-        useTransform: true,
-        useResizeObserver: hasResizeObserver,
-        observeChildren: hasResizeObserver,
-        autoResize: !hasResizeObserver
-      })
-      masonryItem.renderItems()
-      btf.addGlobalFn('pjaxCompleteOnce', () => { masonryItem.destroy() }, 'removeJustifiedIndexPostUI')
+    lifecycle.listen(pageText, "keydown", (event) => {
+      if (event.key === "Enter") {
+        Solitude.toPage();
+        Solitude.navigate(pageButton.href);
+      }
+    });
+    lifecycle.listen(pageText, "input", () => {
+      pageText.value = pageText.value.replace(/[^0-9]/g, "");
+      if (pageText.value === "0") pageText.value = "";
+      pageButton.classList.toggle(
+        "haveValue",
+        pageText.value !== "" && pageText.value !== "0"
+      );
+      if (+pageText.value > lastPageNumber) {
+        pageText.value = lastPageNumber;
+      }
+    });
+  },
+  addNavBackgroundInit() {
+    const scrollTop = document.documentElement.scrollTop;
+    if (scrollTop !== 0) {
+      document
+        .getElementById("page-header")
+        .classList.add("nav-fixed", "nav-visible");
     }
+  },
+  toPage() {
+    const pageNumbers = document.querySelectorAll(".page-number");
+    const maxPageNumber = parseInt(
+      pageNumbers[pageNumbers.length - 1].innerHTML
+    );
+    const inputElement = document.getElementById("toPageText");
+    const inputPageNumber = parseInt(inputElement.value);
+    document.getElementById("toPageButton").href =
+      !isNaN(inputPageNumber) &&
+      inputPageNumber <= maxPageNumber &&
+      inputPageNumber > 1
+        ? window.location.href.replace(/\/page\/\d+\/$/, "/") +
+          "page/" +
+          inputPageNumber +
+          "/"
+        : "/";
+  },
+  owoBig(owoSelector) {
+    let owoBig = document.getElementById("owo-big");
+    if (!owoBig) {
+      owoBig = document.createElement("div");
+      owoBig.id = "owo-big";
+      document.body.appendChild(owoBig);
+    }
+    const showOwoBig = (event) => {
+      const target = event.target;
+      const owoItem = target.closest(owoSelector.item);
+      if (owoItem && target.closest(owoSelector.body)) {
+        const imgSrc = owoItem.querySelector("img")?.src;
+        if (imgSrc) {
+          owoBig.innerHTML = `<img src="${imgSrc}" style="max-width: 100%; height: auto;">`;
+          owoBig.style.display = "block";
+          positionOwoBig(owoItem);
+        }
+      }
+    };
+    const hideOwoBig = (event) => {
+      if (
+        event.target.closest(owoSelector.item) &&
+        event.target.closest(owoSelector.body)
+      ) {
+        owoBig.style.display = "none";
+      }
+    };
+    const positionOwoBig = (owoItem) => {
+      const itemRect = owoItem.getBoundingClientRect();
+      owoBig.style.left = `${itemRect.left - owoBig.offsetWidth / 4}px`;
+      owoBig.style.top = `${itemRect.top}px`;
+    };
+    lifecycle.listen(document, "mouseover", showOwoBig);
+    lifecycle.listen(document, "mouseout", hideOwoBig);
+  },
+  changeTimeFormat(selector) {
+    selector.forEach((item) => {
+      const timeVal = item.getAttribute("datetime");
+      item.textContent = Solitude.diffDate(timeVal, true);
+      item.style.display = "inline";
+    });
+  },
+  switchComments() {
+    const switchBtn = document.getElementById("switch-btn");
+    if (!switchBtn) return;
+    let switchDone = false;
+    const commentContainer = document.getElementById("post-comment");
+    const handleSwitchBtn = () => {
+      commentContainer.classList.toggle("move");
+      if (!switchDone && typeof loadTwoComment === "function") {
+        switchDone = true;
+        loadTwoComment();
+      }
+    };
+    Solitude.addEventListenerPjax(switchBtn, "click", handleSwitchBtn);
+  },
+  homeTypeit() {
+    if (typeof home_subtitle === "undefined") return;
+    const ty = new TypeIt(".banners-title-small", {
+      speed: 200,
+      waitUntilVisible: true,
+      loop: true,
+      lifeLike: true,
+    });
+    home_subtitle.forEach((item) => {
+      ty.type(item).pause(500).delete(item);
+    });
+    ty.go();
+    lifecycle.add(() => ty.destroy?.());
+  },
+};
 
-    if (typeof InfiniteGrid === 'function') {
-      init()
+Object.assign(Solitude, actions);
+Solitude.toggleTheme = () => Solitude.switchDarkMode();
+
+const addHighlight = () => {
+  const highlight = Solitude.config.highlight;
+  if (!highlight) return;
+  const { copy, expand, limit, syntax } = highlight;
+  const $isPrismjs = syntax === "prismjs";
+  const $isShowTool = highlight.enable || copy || expand || limit;
+  const expandClass = expand ? "" : "closed";
+  const $syntaxHighlight =
+    syntax === "highlight.js"
+      ? document.querySelectorAll("figure.highlight")
+      : document.querySelectorAll('pre[class*="language-"]');
+
+  if (!(($isShowTool || limit) && $syntaxHighlight.length)) return;
+
+  const copyEle = copy
+    ? `<i class="solitude fas fa-copy copy-button"></i>`
+    : "<i></i>";
+  const expandEle = `<i class="solitude fas fa-angle-down expand"></i>`;
+  const limitEle = limit
+    ? `<i class="solitude fas fa-angles-down"></i>`
+    : "<i></i>";
+
+  const alertInfo = (ele, text) => Solitude.snackbarShow(text, false, 2000);
+
+  const copyFn = (e) => {
+    const $buttonParent = e.parentNode;
+    $buttonParent.classList.add("copy-true");
+    const selection = window.getSelection();
+    const range = document.createRange();
+    const preCodeSelector = $isPrismjs ? "pre code" : "table .code pre";
+    range.selectNodeContents(
+      $buttonParent.querySelectorAll(`${preCodeSelector}`)[0]
+    );
+    selection.removeAllRanges();
+    selection.addRange(range);
+    document.execCommand("copy");
+    alertInfo(e.lastChild, Solitude.config.lang.copy.success);
+    selection.removeAllRanges();
+    $buttonParent.classList.remove("copy-true");
+  };
+
+  const expandClose = (e) => e.classList.toggle("closed");
+  const shrinkEle = function () {
+    this.classList.toggle("expand-done");
+  };
+
+  const ToolsFn = function (e) {
+    const $target = e.target.classList;
+    if ($target.contains("expand")) expandClose(this);
+    else if ($target.contains("copy-button")) copyFn(this);
+  };
+
+  const createEle = (lang, item, service) => {
+    const fragment = document.createDocumentFragment();
+    if ($isShowTool) {
+      const captionItem = item.querySelector("figcaption");
+      let caption = "";
+      if (captionItem) {
+        caption = `<div class="caption">${captionItem.innerHTML}</div>`;
+        item.removeChild(captionItem);
+      }
+      const hlTools = document.createElement("div");
+      hlTools.className = `highlight-tools ${expandClass}`;
+      hlTools.innerHTML = expandEle + lang + caption + copyEle;
+      Solitude.addEventListenerPjax(hlTools, "click", ToolsFn);
+      fragment.appendChild(hlTools);
+    }
+    if (limit && item.offsetHeight > limit + 30) {
+      const ele = document.createElement("div");
+      ele.className = "code-expand-btn";
+      ele.innerHTML = limitEle;
+      Solitude.addEventListenerPjax(ele, "click", shrinkEle);
+      fragment.appendChild(ele);
+    }
+    if (service === "hl") {
+      item.insertBefore(fragment, item.firstChild);
     } else {
-      btf.getScript(`${GLOBAL_CONFIG.infinitegrid.js}`)
-        .then(init)
-        .catch(err => console.error('[masonry] failed to load InfiniteGrid', err))
+      item.parentNode.insertBefore(fragment, item);
     }
+  };
+
+  if ($isPrismjs) {
+    $syntaxHighlight.forEach((item) => {
+      const langName = item.getAttribute("data-language") || "Code";
+      const highlightLangEle = `<div class="code-lang">${Solitude.escapeHtml(
+        langName
+      )}</div>`;
+      Solitude.wrap(item, "figure", { class: "highlight" });
+      createEle(highlightLangEle, item);
+    });
+  } else {
+    $syntaxHighlight.forEach((item) => {
+      let langName = item.getAttribute("class").split(" ")[1];
+      if (langName === "plain" || langName === undefined) langName = "Code";
+      const highlightLangEle = `<div class="code-lang">${Solitude.escapeHtml(
+        langName
+      )}</div>`;
+      createEle(highlightLangEle, item, "hl");
+    });
+  }
+};
+
+class toc {
+  static init() {
+    const tocContainer = document.getElementById("card-toc");
+    if (!tocContainer || !tocContainer.querySelector(".toc a")) {
+      tocContainer.style.display = "none";
+      return;
+    }
+    const el = document.querySelectorAll(".toc a");
+    el.forEach((e) => {
+      e.addEventListener("click", (event) => {
+        event.preventDefault();
+        Solitude.scrollToDest(
+          Solitude.getEleTop(
+            document.getElementById(
+              decodeURI(
+                (event.target.className === "toc-text"
+                  ? event.target.parentNode.hash
+                  : event.target.hash
+                ).replace("#", "")
+              )
+            )
+          ),
+          300
+        );
+      });
+    });
+    this.active(el);
   }
 
-  const unRefreshFn = () => {
-    const resizeHandler = btf.rafThrottle(() => {
-      adjustMenu(false)
-      if (mobileSidebarOpen && btf.isHidden(document.getElementById('toggle-menu'))) {
-        sidebarFn.close()
+  static active(toc) {
+    const $article = document.querySelector(".article-container");
+    const $tocContent = document.getElementById("toc-content");
+    const list = $article.querySelectorAll("h1,h2,h3,h4,h5,h6");
+    let detectItem = "";
+
+    const autoScroll = (el) => {
+      const activePosition = el.getBoundingClientRect().top;
+      const sidebarScrollTop = $tocContent.scrollTop;
+      if (activePosition > document.documentElement.clientHeight - 100) {
+        $tocContent.scrollTop = sidebarScrollTop + 150;
       }
-    })
-    window.addEventListener('resize', resizeHandler, { passive: true })
+      if (activePosition < 100) {
+        $tocContent.scrollTop = sidebarScrollTop - 150;
+      }
+    };
 
-    const menuMask = document.getElementById('menu-mask')
-    menuMask && menuMask.addEventListener('click', () => { sidebarFn.close() })
+    const findHeadPosition = (top) => {
+      if (top === 0) return false;
+      let currentIndex = "";
+      list.forEach((ele, index) => {
+        if (top > Solitude.getEleTop(ele) - 80) {
+          currentIndex = index;
+        }
+      });
+      if (detectItem === currentIndex) return;
+      detectItem = currentIndex;
+      document.querySelectorAll(".toc .active").forEach((i) => {
+        i.classList.remove("active");
+      });
+      const activeitem = toc[detectItem];
+      if (activeitem) {
+        let parent = toc[detectItem].parentNode;
+        activeitem.classList.add("active");
+        autoScroll(activeitem);
+        for (; !parent.matches(".toc"); parent = parent.parentNode) {
+          if (parent.matches("li")) parent.classList.add("active");
+        }
+      }
+    };
 
-    clickFnOfSubMenu()
-    GLOBAL_CONFIG.islazyloadPlugin && lazyloadImg()
-    GLOBAL_CONFIG.copyright !== undefined && addCopyright()
+    const tocScrollFn = Solitude.throttle(() => {
+      const currentTop = window.scrollY || document.documentElement.scrollTop;
+      findHeadPosition(currentTop);
+    }, 100);
+    lifecycle.listen(window, "scroll", tocScrollFn, { passive: true });
+  }
+}
 
-    if (GLOBAL_CONFIG.autoDarkmode) {
-      window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', e => {
-        if (btf.saveToLocal.get('theme') !== undefined) return
-        e.matches ? handleThemeChange('dark') : handleThemeChange('light')
-      })
-    }
+class tabs {
+  static init() {
+    this.clickFnOfTabs();
   }
 
-  const forPostFn = () => {
-    const $article = document.getElementById('article-container')
-    if (!$article || $article.querySelector('.hbe-container')) return
-
-    addHighlightTool($article)
-    addPhotoFigcaption($article)
-    addJustifiedGallery($article.querySelectorAll('.gallery-container'))
-    runLightbox($article)
-    scrollFnToDo($article)
-    addTableWrap($article)
-    clickFnOfTagHide($article)
-    tabsFn($article)
+  static clickFnOfTabs() {
+    document
+      .querySelectorAll(".article-container .tab > button")
+      .forEach((item) => {
+        item.addEventListener("click", function () {
+          const $tabItem = this.parentNode;
+          if (!$tabItem.classList.contains("active")) {
+            const $tabContent = $tabItem.parentNode.nextElementSibling;
+            const $siblings = Solitude.siblings($tabItem, ".active")[0];
+            $siblings && $siblings.classList.remove("active");
+            $tabItem.classList.add("active");
+            const tabId = this.getAttribute("data-href").replace("#", "");
+            [...$tabContent.children].forEach((item) => {
+              item.classList.toggle("active", item.id === tabId);
+            });
+          }
+        });
+      });
   }
 
-  const refreshFn = () => {
-    initAdjust()
-    goUpElement = document.getElementById('go-up')
-    scrollPercentElement = goUpElement?.querySelector('.scroll-percent')
-
-    if (GLOBAL_CONFIG_SITE.pageType === 'post') {
-      addPostOutdateNotice()
-      GLOBAL_CONFIG.relativeDate.post && relativeDate(document.querySelectorAll('#post-meta time'))
-    } else {
-      GLOBAL_CONFIG.relativeDate.homepage && relativeDate(document.querySelectorAll('#recent-posts time'))
-      GLOBAL_CONFIG.runtime && addRuntime()
-      addLastPushDate()
-      toggleCardCategory()
-    }
-
-    // Run after relativeDate so hidden <time> elements are measured correctly
-    justifiedIndexPostUI()
-
-    GLOBAL_CONFIG_SITE.pageType === 'home' && scrollDownInIndex()
-    scrollFn()
-
-    if (GLOBAL_CONFIG_SITE.pageType !== 'shuoshuo') {
-      forPostFn()
-      btf.switchComments(document)
-    }
-
-    openMobileMenu()
+  static lureAddListener() {
+    if (!Solitude.config.lure) return;
+    const title = document.title;
+    let restoreTimer;
+    lifecycle.listen(document, "visibilitychange", () => {
+      const { lure } = Solitude.config;
+      document.title =
+        document.visibilityState === "hidden" ? lure.jump : lure.back;
+      if (document.visibilityState === "visible") {
+        clearTimeout(restoreTimer);
+        restoreTimer = setTimeout(() => {
+          document.title = title;
+        }, 2000);
+      }
+    });
+    lifecycle.add(() => clearTimeout(restoreTimer));
   }
 
-  btf.addGlobalFn('pjaxComplete', refreshFn, 'refreshFn')
-  refreshFn()
-  unRefreshFn()
+  static expireAddListener() {
+    const { expire } = Solitude.config;
+    if (!expire) return;
+    const list = document.querySelectorAll(".post-meta-date time");
+    const post_date = list.length
+      ? list[list.length - 1]
+      : document.querySelector(".datetime");
+    if (!post_date) return;
+    const ex = Math.ceil(
+      (new Date().getTime() -
+        new Date(post_date.getAttribute("datetime")).getTime()) /
+        1000 /
+        60 /
+        60 /
+        24
+    );
+    if (expire.time > ex) return;
+    const ele = document.createElement("div");
+    ele.className = "expire";
+    ele.innerHTML = `<i class="solitude fas fa-circle-exclamation"></i>${
+      expire.text_prev
+    }${-(expire.time - ex)}${expire.text_next}`;
+    const articleContainer = document.querySelector(".article-container");
+    articleContainer.insertAdjacentElement(
+      expire.position === "top" ? "afterbegin" : "beforeend",
+      ele
+    );
+  }
+}
 
-  // 處理 hexo-blog-encrypt 事件
-  window.addEventListener('hexo-blog-decrypt', e => {
-    forPostFn()
-    if (window.translateFn && typeof window.translateFn.translateInitialization === 'function') {
-      window.translateFn.translateInitialization()
+const scrollFnToDo = () => {
+  const { toc } = Solitude.page;
+
+  if (toc) {
+    const $cardTocLayout = document.getElementById("card-toc");
+    const $cardToc = $cardTocLayout.querySelector(".toc-content");
+    const tocItemClickFn = (e) => {
+      const target = e.target.closest(".toc-link");
+      if (!target) return;
+
+      e.preventDefault();
+      Solitude.scrollToDest(
+        Solitude.getEleTop(
+          document.getElementById(
+            decodeURI(target.getAttribute("href")).replace("#", "")
+          )
+        ),
+        300
+      );
+      if (window.innerWidth < 900) {
+        $cardTocLayout.classList.remove("open");
+      }
+    };
+    Solitude.addEventListenerPjax($cardToc, "click", tocItemClickFn);
+  }
+};
+
+const forPostFn = () => {
+  scrollFnToDo();
+};
+
+const initPostCoverTilt = () => {
+  const cover = document.querySelector(".post-cover-aside");
+  const canTilt = window.matchMedia(
+    "(hover: hover) and (pointer: fine)"
+  ).matches;
+  const reduceMotion = window.matchMedia(
+    "(prefers-reduced-motion: reduce)"
+  ).matches;
+  if (!cover || !canTilt || reduceMotion) return;
+
+  const updateTilt = (event) => {
+    const rect = cover.getBoundingClientRect();
+    const x = (event.clientX - rect.left) / rect.width;
+    const y = (event.clientY - rect.top) / rect.height;
+    const rotateX = (0.5 - y) * 10;
+    const rotateY = (x - 0.5) * 10;
+
+    cover.style.setProperty("--post-cover-glow-x", `${(x * 100).toFixed(2)}%`);
+    cover.style.setProperty("--post-cover-glow-y", `${(y * 100).toFixed(2)}%`);
+    cover.style.setProperty("--post-cover-rotate-x", `${rotateX.toFixed(2)}deg`);
+    cover.style.setProperty("--post-cover-rotate-y", `${rotateY.toFixed(2)}deg`);
+    cover.style.setProperty("--post-cover-img-x", `${(-rotateY).toFixed(2)}px`);
+    cover.style.setProperty("--post-cover-img-y", `${rotateX.toFixed(2)}px`);
+  };
+
+  const resetTilt = () => {
+    cover.style.setProperty("--post-cover-rotate-x", "0deg");
+    cover.style.setProperty("--post-cover-rotate-y", "0deg");
+    cover.style.setProperty("--post-cover-img-x", "0px");
+    cover.style.setProperty("--post-cover-img-y", "0px");
+  };
+
+  lifecycle.listen(cover, "pointerenter", updateTilt);
+  lifecycle.listen(cover, "pointermove", updateTilt);
+  lifecycle.listen(cover, "pointerleave", resetTilt);
+  lifecycle.listen(cover, "pointercancel", resetTilt);
+};
+
+const initAboutCardGlow = () => {
+  const aboutPage = document.getElementById("about-page");
+  const canHover = window.matchMedia(
+    "(hover: hover) and (pointer: fine)"
+  ).matches;
+  if (!aboutPage || !canHover) return;
+
+  aboutPage.querySelectorAll(".author-content-item").forEach((card) => {
+    if (card.dataset.aboutGlowBound === "true") return;
+
+    const glow = document.createElement("div");
+    glow.className = "about-pointer-glow";
+    glow.setAttribute("aria-hidden", "true");
+    card.prepend(glow);
+    card.classList.add("about-glow-host");
+    card.dataset.aboutGlowBound = "true";
+
+    const updateGlowPosition = (event) => {
+      const rect = card.getBoundingClientRect();
+      const x = ((event.clientX - rect.left) / rect.width) * 100;
+      const y = ((event.clientY - rect.top) / rect.height) * 100;
+      card.style.setProperty("--about-glow-x", `${x}%`);
+      card.style.setProperty("--about-glow-y", `${y}%`);
+    };
+
+    card.addEventListener("pointerenter", (event) => {
+      updateGlowPosition(event);
+      card.classList.add("is-about-glow-active");
+    });
+    card.addEventListener("pointermove", updateGlowPosition);
+    card.addEventListener("pointerleave", () => {
+      card.classList.remove("is-about-glow-active");
+    });
+    card.addEventListener("pointercancel", () => {
+      card.classList.remove("is-about-glow-active");
+    });
+  });
+};
+
+Solitude.refresh = async () => {
+  lifecycle.disposePage();
+  await loadFeatureModules();
+  const { is_home, is_page, page, is_post, ai_text } = Solitude.page;
+  const { runtime, lazyload, lightbox, randomlink, covercolor, lure, expire } =
+    Solitude.config;
+  const timeSelector = ".datetime, .webinfo-item time, .post-meta-date time";
+  document.body.setAttribute("data-type", page);
+  Solitude.changeTimeFormat(document.querySelectorAll(timeSelector));
+  runtime && Solitude.addRuntime();
+  [
+    scrollFn,
+    sidebarFn,
+    initTooltip,
+    () => Solitude.addPhotoFigcaption(),
+    () => Solitude.setTimeState(),
+    () => Solitude.tagPageActive(),
+    () => Solitude.categoriesBarActive(),
+    () => Solitude.listenToPageInputPress(),
+    () => Solitude.musicBind(),
+    () => Solitude.addNavBackgroundInit(),
+    () => Solitude.refreshWaterFall(),
+  ].forEach((fn) => fn());
+  lazyload.enable && Solitude.lazyloadImg();
+  lightbox &&
+    Solitude.lightbox(
+      document.querySelectorAll(
+        ".article-container img:not(.flink-avatar,.gallery-group img, .no-lightbox)"
+      )
+    );
+  randomlink && Solitude.randomLinksList?.();
+  Solitude.config.friend_links.async && Solitude.friendLinks?.init();
+  if (is_post) {
+    initPostCoverTilt();
+    if (ai_text && ai) {
+      ai.init();
+      lifecycle.add(() => ai.cancel());
     }
+  }
+  Solitude.switchComments();
+  initObserver();
+  if (is_home) {
+    showTodayCard();
+    initHomeCenter();
+    Solitude.homeTypeit();
+  }
+  typeof updatePostsBasedOnComments === "function" &&
+    updatePostsBasedOnComments();
+  if (is_post || is_page) {
+    addHighlight();
+    tabs.init();
+  }
+  if (is_post && expire) {
+    tabs.expireAddListener();
+  }
+  if (covercolor.enable) coverColor();
+  if (Solitude.page.toc) toc.init();
+  if (lure) tabs.lureAddListener();
+  if (page === "music") {
+    initializeMusicPlayer();
+    lifecycle.add(() => Solitude.musicPlayer?.destroy?.());
+  }
+  if (page === "archive") {
+    const { archivePageController, initArchivePage } = await import("./archive-page.js");
+    initArchivePage();
+    lifecycle.add(() => archivePageController.destroy());
+  }
+  initAboutCardGlow();
+  forPostFn();
+};
 
-    const encryptFn = window.globalFn && window.globalFn.encrypt ? window.globalFn.encrypt : {}
-    Object.values(encryptFn).forEach(fn => {
-      fn()
-    })
-  })
+const initializeApp = async () => {
+  initActionDelegation(Solitude);
+  initPreloader(Solitude);
+  addCopyright();
+  await Solitude.refresh();
+  asideStatus();
+  window.onscroll = percent;
+  Solitude.initConsoleState();
+  lifecycle.emit("ready", { config: Solitude.config, page: Solitude.page });
+};
 
-  document.addEventListener('shuoshuo:rendered', forPostFn)
-})
+if (document.readyState === "loading") {
+  document.addEventListener("DOMContentLoaded", initializeApp, { once: true });
+} else {
+  initializeApp();
+}
+
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) {
+    Solitude.wasPageHidden = true;
+  }
+});
+
+window.onkeydown = (e) => {
+  const { code, ctrlKey, shiftKey } = e;
+  if (
+    code === "F12" ||
+    (ctrlKey && shiftKey && (code === "KeyI" || code === "KeyC"))
+  ) {
+    Solitude.snackbarShow(Solitude.config.lang.f12, false, 3000);
+  }
+  if (code === "Escape") {
+    Solitude.hideConsole();
+  }
+};
+
+document.addEventListener("copy", () => {
+  Solitude.snackbarShow(Solitude.config.lang.copy.success, false, 3000);
+});

@@ -1,0 +1,104 @@
+/* ===== Password box: match Solitude card style ===== */
+.hbe.hbe-container {
+  max-width: 440px;
+  margin: 3rem auto 2rem !important;
+  padding: 2.4rem 2rem 2rem !important;
+  border-radius: 16px;
+  background: var(--efu-card-bg, #fff);
+  border: var(--style-border, 1px solid #e3e8f7);
+  box-shadow: 0 8px 24px -8px rgba(66, 90, 239, .18);
+  text-align: center;
+  font-size: 16px !important;
+}
+.hbe.hbe-container::before {
+  content: "\f023";
+  font-family: "Font Awesome 7 Free", "Font Awesome 6 Free";
+  font-weight: 900;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 64px;
+  height: 64px;
+  margin: 0 auto 1.2rem;
+  border-radius: 50%;
+  font-size: 1.6rem;
+  color: #fff;
+  background: linear-gradient(135deg, #425aef, #6d83ff);
+  box-shadow: 0 6px 16px -4px rgba(66, 90, 239, .5);
+}
+.hbe.hbe-form { display: block !important; width: 100% !important; font-size: 16px !important; }
+.hbe.hbe-input {
+  display: flex !important;
+  flex-direction: column-reverse;
+  width: 100% !important;
+  height: auto !important;
+  margin: 0 0 1rem !important;
+  font-size: 16px !important;
+}
+.hbe.hbe-input-field {
+  width: 100% !important;
+  height: 46px !important;
+  margin: 0 !important;
+  padding: 0 16px !important;
+  border-radius: 12px !important;
+  border: var(--style-border, 1px solid #e3e8f7) !important;
+  background: var(--efu-secondbg, #f7f7f9) !important;
+  color: var(--efu-fontcolor, #363636) !important;
+  font-size: 16px !important;
+  letter-spacing: 3px;
+  text-align: center;
+  outline: none !important;
+  box-shadow: none !important;
+  transition: border-color .3s, box-shadow .3s;
+}
+.hbe.hbe-input-field:focus {
+  border-color: var(--efu-main, #425aef) !important;
+  box-shadow: 0 0 0 3px rgba(66, 90, 239, .15) !important;
+}
+.hbe.hbe-input-label {
+  position: static !important;
+  height: auto !important;
+  width: 100% !important;
+  margin: 0 0 .8rem !important;
+  padding: 0 !important;
+  font-size: 15px !important;
+  pointer-events: none;
+}
+.hbe.hbe-input-label::before, .hbe.hbe-input-label::after { display: none !important; }
+.hbe.hbe-input-label-content {
+  position: static !important;
+  transform: none !important;
+  height: auto !important;
+  padding: 0 !important;
+  color: var(--efu-secondtext, #3c3c43cc) !important;
+  font-size: 15px !important;
+}
+.hbe.hbe-button {
+  display: block;
+  width: 100% !important;
+  height: 44px !important;
+  margin: 0 !important;
+  border: none !important;
+  border-radius: 12px !important;
+  background: var(--efu-main, #425aef) !important;
+  color: #fff !important;
+  font-size: 16px !important;
+  font-weight: 700;
+  letter-spacing: 2px;
+  cursor: pointer;
+  transition: opacity .3s, transform .2s;
+}
+.hbe.hbe-button:hover { opacity: .9; transform: translateY(-1px); }
+.hbe.hbe-error { font-size: 14px !important; margin-top: .8rem; color: #f04a63 !important; }
+
+/* ===== Small polish ===== */
+#recent-posts .recent-post-item { transition: transform .3s, box-shadow .3s; }
+#recent-posts .recent-post-item:hover { transform: translateY(-4px); }
+::selection { background: var(--efu-main, #425aef); color: #fff; }
+
+/* ===== Home top banner: readable recommend list ===== */
+.home-center-item { border-radius: 12px; margin: 6px 8px; transition: background .3s; }
+.home-center-item-title, .home-center-item-title * { color: var(--efu-fontcolor, #363636) !important; font-weight: 600; }
+.home-center-item:hover, .home-center-item.active { background: var(--efu-main, #425aef) !important; }
+.home-center-item:hover .home-center-item-title, .home-center-item:hover .home-center-item-title *,
+.home-center-item.active .home-center-item-title, .home-center-item.active .home-center-item-title * { color: #fff !important; }
